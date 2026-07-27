@@ -139,6 +139,7 @@ function CodeLessonBlock({
       </div>
       <div role="tabpanel" className="code-tab-panel">
         <CodeBlock
+          key={active.id}
           code={active.code}
           language={active.language}
           label={active.label}

@@ -680,6 +680,11 @@ pre {
   tab-size: 4;
 }
 
+.code-pre > code {
+  display: table;
+  min-width: 100%;
+}
+
 .code-line {
   display: table-row;
 }
