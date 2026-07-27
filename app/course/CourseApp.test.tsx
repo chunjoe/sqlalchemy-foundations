@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CourseApp } from "./CourseApp";
@@ -83,5 +84,63 @@ describe("CourseApp", () => {
     expect(switches).toHaveLength(2);
     fireEvent.click(switches[0]);
     expect(switches[0]).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("keeps review answers hidden and expands questions independently", async () => {
+    const user = userEvent.setup();
+    render(<CourseApp initialSlug="sql-to-sqlalchemy" />);
+
+    const ormButton = screen.getByRole("button", {
+      name: /ORM 為什麼仍然需要 Core？/,
+    });
+    const dialectButton = screen.getByRole("button", {
+      name: /Dialect 與 DBAPI 分別處理什麼？/,
+    });
+    const ormAnswer = document.getElementById(
+      "review-answer-why-orm-needs-core",
+    );
+    const dialectAnswer = document.getElementById(
+      "review-answer-dialect-vs-dbapi",
+    );
+
+    expect(ormAnswer).not.toBeNull();
+    expect(dialectAnswer).not.toBeNull();
+    expect(ormButton).toHaveAttribute("aria-expanded", "false");
+    expect(ormAnswer).not.toBeVisible();
+    expect(dialectAnswer).not.toBeVisible();
+
+    await user.click(ormButton);
+    await user.click(dialectButton);
+
+    expect(ormButton).toHaveAttribute("aria-expanded", "true");
+    expect(dialectButton).toHaveAttribute("aria-expanded", "true");
+    expect(ormAnswer).toBeVisible();
+    expect(dialectAnswer).toBeVisible();
+
+    await user.click(ormButton);
+    expect(ormAnswer).not.toBeVisible();
+    expect(dialectAnswer).toBeVisible();
+  });
+
+  it("opens and closes a review answer from the keyboard", async () => {
+    const user = userEvent.setup();
+    render(<CourseApp initialSlug="sql-to-sqlalchemy" />);
+
+    const selectButton = screen.getByRole("button", {
+      name: /建立 select\(\) 與執行 select\(\) 有什麼不同？/,
+    });
+    const selectAnswer = document.getElementById(
+      "review-answer-build-vs-execute-select",
+    );
+
+    expect(selectAnswer).not.toBeNull();
+    selectButton.focus();
+    await user.keyboard("{Enter}");
+    expect(selectButton).toHaveAttribute("aria-expanded", "true");
+    expect(selectAnswer).toBeVisible();
+
+    await user.keyboard(" ");
+    expect(selectButton).toHaveAttribute("aria-expanded", "false");
+    expect(selectAnswer).not.toBeVisible();
   });
 });

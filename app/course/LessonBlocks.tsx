@@ -3,7 +3,9 @@
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   CircleDot,
+  ExternalLink,
   Info,
   Lightbulb,
 } from "lucide-react";
@@ -14,6 +16,7 @@ import type {
   FlowStep,
   LessonBlock,
   MatrixRow,
+  ReviewQuestion,
 } from "./types";
 
 function ConceptBlock({
@@ -205,6 +208,100 @@ function MatrixBlock({
   );
 }
 
+function ReviewQuestionsBlock({
+  title,
+  intro,
+  items,
+}: Extract<LessonBlock, { type: "review-questions" }>) {
+  const [openIds, setOpenIds] = useState<Set<string>>(() => new Set());
+
+  function toggleAnswer(id: string) {
+    setOpenIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+
+  return (
+    <section className="lesson-section review-section">
+      <div className="section-heading">
+        <h2>{title}</h2>
+        {intro && <p>{intro}</p>}
+      </div>
+      <div className="review-question-list">
+        {items.map((item: ReviewQuestion, index: number) => {
+          const expanded = openIds.has(item.id);
+          const answerId = `review-answer-${item.id}`;
+          return (
+            <article
+              className={`review-question-card ${expanded ? "is-open" : ""}`}
+              key={item.id}
+            >
+              <button
+                className="review-question-trigger"
+                type="button"
+                aria-expanded={expanded}
+                aria-controls={answerId}
+                onClick={() => toggleAnswer(item.id)}
+              >
+                <span className="review-question-number" aria-hidden="true">
+                  {index + 1}
+                </span>
+                <span className="review-question-copy">
+                  <strong>{item.question}</strong>
+                  <small>{expanded ? "隱藏答案" : "查看答案"}</small>
+                </span>
+                <ChevronDown className="review-chevron" aria-hidden="true" />
+              </button>
+              <div
+                className="review-answer"
+                id={answerId}
+                role="region"
+                aria-label={`${item.question}的答案`}
+                hidden={!expanded}
+              >
+                <div className="review-answer-summary">
+                  <Lightbulb aria-hidden="true" />
+                  <div>
+                    <strong>一句話答案</strong>
+                    <p>{item.summary}</p>
+                  </div>
+                </div>
+                <div className="review-answer-detail">
+                  {item.paragraphs.map((paragraph) => (
+                    <p key={paragraph}>{paragraph}</p>
+                  ))}
+                </div>
+                {item.code && (
+                  <CodeBlock
+                    code={item.code.code}
+                    language={item.code.language}
+                    label={item.code.label}
+                  />
+                )}
+                <a
+                  className="review-answer-reference"
+                  href={item.reference.href}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  官方依據：{item.reference.label}
+                  <ExternalLink aria-hidden="true" />
+                </a>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export function LessonBlocks({ blocks }: { blocks: LessonBlock[] }) {
   return (
     <>
@@ -221,6 +318,9 @@ export function LessonBlocks({ blocks }: { blocks: LessonBlock[] }) {
         }
         if (block.type === "code") {
           return <CodeLessonBlock {...block} key={key} />;
+        }
+        if (block.type === "review-questions") {
+          return <ReviewQuestionsBlock {...block} key={key} />;
         }
         return <MatrixBlock {...block} key={key} />;
       })}

@@ -113,13 +113,73 @@ with engine.connect() as connection:
         tone: "info",
       },
       {
-        type: "concept",
+        type: "review-questions",
         title: "本章完成後，你應該能回答",
-        paragraphs: ["讀完這章後，請用自己的話說出下列三件事："],
-        bullets: [
-          "ORM 為什麼仍然需要 Core？",
-          "Dialect 與 DBAPI 分別處理什麼？",
-          "建立 select() 與執行 select() 有什麼不同？",
+        intro: "先在心裡回答，再展開卡片核對。三題可以各自展開，答案預設不會顯示。",
+        items: [
+          {
+            id: "why-orm-needs-core",
+            question: "ORM 為什麼仍然需要 Core？",
+            summary: "ORM 建立在 Core 上；ORM 管理物件，Core 提供 SQL 與資料庫互動的底層能力。",
+            paragraphs: [
+              "ORM 讓你使用 User、Address、relationship 與 Unit of Work 描述物件狀態；但真正要組合 SQL、取得連線與管理交易時，仍會使用 Core 的 SQL Expression、Engine、Connection、Transaction 與 Dialect。",
+              "例如 select(User) 產生的仍是 Core Select statement。Session.scalars(statement) 執行它後，ORM 才把資料列轉成 User instance，並透過 identity map 確保同一個 primary key 在同一個 Session 內對應同一個 Python 物件。",
+            ],
+            code: {
+              language: "python",
+              label: "ORM 使用 Core statement",
+              code: String.raw`statement = select(User)          # 建立 Core Select；沒有 SQL
+users = session.scalars(statement) # Session 執行並產生 User objects`,
+            },
+            reference: {
+              label: "SQLAlchemy Unified Tutorial",
+              href: "https://docs.sqlalchemy.org/en/20/tutorial/index.html",
+            },
+          },
+          {
+            id: "dialect-vs-dbapi",
+            question: "Dialect 與 DBAPI 分別處理什麼？",
+            summary: "Dialect 負責理解特定資料庫；DBAPI driver 負責真正與資料庫通訊。",
+            paragraphs: [
+              "Dialect 知道 PostgreSQL、SQLite、MySQL 等資料庫的 SQL 語法、資料型別、identifier quoting、參數格式、RETURNING 支援與 schema reflection 行為。它把同一套 SQLAlchemy expression 編譯成目標資料庫能理解的形式。",
+              "DBAPI 是實際的 Python driver，例如 psycopg、pysqlite 或 PyMySQL。它提供 connection 與 cursor，負責開啟網路連線或資料庫檔案、傳送 SQL 與 bound parameters，並接收資料列或資料庫錯誤。",
+              "因此完整路徑是：SQLAlchemy API → Dialect → DBAPI driver → Database。URL 中 postgresql 是 Dialect，psycopg 是 DBAPI driver。",
+            ],
+            code: {
+              language: "text",
+              label: "Database URL 拆解",
+              code: String.raw`postgresql + psycopg :// user:password@localhost/app
+└─ Dialect   └─ DBAPI driver
+
+SQLAlchemy → PostgreSQL Dialect → psycopg → PostgreSQL`,
+            },
+            reference: {
+              label: "Establishing Connectivity — the Engine",
+              href: "https://docs.sqlalchemy.org/en/20/tutorial/engine.html",
+            },
+          },
+          {
+            id: "build-vs-execute-select",
+            question: "建立 select() 與執行 select() 有什麼不同？",
+            summary: "select() 只建立 statement；execute() 或 scalars() 才可能取得連線並把 SQL 送到資料庫。",
+            paragraphs: [
+              "statement = select(User) 只在 Python 記憶體中建立可組合的 statement object。你可以繼續加上 where()、join() 或 order_by()；這個階段不會 checkout connection，也不會送出 SELECT。",
+              "呼叫 Session.execute(statement) 或 Session.scalars(statement) 時，Session 才會在需要時從 Engine 取得 Connection、autobegin 一個交易，並把編譯後的 SQL 交給 DBAPI。若 Session 有 pending 或 dirty 物件，ORM 查詢前還可能先 autoflush，再執行 SELECT。",
+            ],
+            code: {
+              language: "python",
+              label: "SQL 執行時機",
+              code: String.raw`statement = select(User).where(User.name == "sandy")
+# 沒有 SQL：只建立 statement
+
+users = session.scalars(statement).all()
+# 可能先 autoflush，然後真正送出 SELECT`,
+            },
+            reference: {
+              label: "Session Basics — Flushing",
+              href: "https://docs.sqlalchemy.org/en/20/orm/session_basics.html#flushing",
+            },
+          },
         ],
       },
     ],
@@ -1340,4 +1400,3 @@ export const firstChapterSlug = courseChapters[0].slug;
 export function getChapterBySlug(slug: string): CourseChapter | undefined {
   return courseChapters.find((chapter) => chapter.slug === slug);
 }
-

@@ -23,6 +23,19 @@ export interface MatrixRow {
   status: "none" | "sent" | "committed" | "maybe";
 }
 
+export interface ReviewQuestion {
+  id: string;
+  question: string;
+  summary: string;
+  paragraphs: string[];
+  code?: {
+    language: CodeLanguage;
+    code: string;
+    label?: string;
+  };
+  reference: OfficialReference;
+}
+
 export type LessonBlock =
   | {
       type: "concept";
@@ -54,6 +67,12 @@ export type LessonBlock =
       title: string;
       intro?: string;
       rows: MatrixRow[];
+    }
+  | {
+      type: "review-questions";
+      title: string;
+      intro?: string;
+      items: ReviewQuestion[];
     };
 
 export interface QuizOption {
@@ -96,4 +115,3 @@ export interface ProgressState {
   quizAnswers: Record<string, string>;
   updatedAt: string;
 }
-
