@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CourseApp } from "./CourseApp";
+import { courseChapters } from "./course-data";
 
 vi.mock("next/link", () => ({
   default: ({
@@ -35,6 +36,34 @@ describe("CourseApp", () => {
     ).toHaveLength(1);
     expect(screen.getByRole("link", { name: /實戰與最佳實務/ })).toBeInTheDocument();
     expect(screen.getByTestId("execution-flow")).toBeInTheDocument();
+  });
+
+  it("gives every chapter three expandable review questions", () => {
+    const reviewIds = new Set<string>();
+
+    for (const chapter of courseChapters) {
+      const reviewBlocks = chapter.blocks.filter(
+        (block) => block.type === "review-questions",
+      );
+
+      expect(reviewBlocks, `chapter ${chapter.id}`).toHaveLength(1);
+      const reviewBlock = reviewBlocks[0];
+      expect(reviewBlock.title).toBe("本章完成後，你應該能回答");
+      expect(reviewBlock.items, `chapter ${chapter.id}`).toHaveLength(3);
+
+      for (const item of reviewBlock.items) {
+        expect(reviewIds.has(item.id), `duplicate review id: ${item.id}`).toBe(
+          false,
+        );
+        reviewIds.add(item.id);
+        expect(item.question).not.toHaveLength(0);
+        expect(item.summary).not.toHaveLength(0);
+        expect(item.paragraphs.length).toBeGreaterThan(0);
+        expect(item.reference.href).toMatch(
+          /^https:\/\/docs\.sqlalchemy\.org\/en\/20\//,
+        );
+      }
+    }
   });
 
   it("switches code tabs and copies the selected sample", () => {
