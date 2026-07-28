@@ -19,10 +19,21 @@ import { Sidebar } from "./Sidebar";
 import { SqlInspector } from "./SqlInspector";
 import type { ProgressState } from "./types";
 
-const PROGRESS_KEY = "sqlalchemy-course-progress-v1";
+const PROGRESS_KEY = "sqlalchemy-course-progress-v2";
+const LEGACY_PROGRESS_KEY = "sqlalchemy-course-progress-v1";
+const legacyChapterSlugs = [
+  "sql-to-sqlalchemy",
+  "engine-and-pool",
+  "transactions-and-session",
+  "when-sql-executes",
+  "declarative-mapping",
+  "select-join-crud",
+  "relationships-and-n-plus-one",
+  "address-book-practice",
+];
 
 const emptyProgress: ProgressState = {
-  completedChapterIds: [],
+  completedChapterSlugs: [],
   quizAnswers: {},
   updatedAt: "",
 };
@@ -30,18 +41,57 @@ const emptyProgress: ProgressState = {
 function readProgress(): ProgressState {
   try {
     const stored = window.localStorage.getItem(PROGRESS_KEY);
-    if (!stored) return emptyProgress;
-    const parsed = JSON.parse(stored) as Partial<ProgressState>;
-    return {
-      completedChapterIds: Array.isArray(parsed.completedChapterIds)
-        ? parsed.completedChapterIds
-        : [],
-      quizAnswers:
-        parsed.quizAnswers && typeof parsed.quizAnswers === "object"
-          ? parsed.quizAnswers
-          : {},
-      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
+    if (stored) {
+      const parsed = JSON.parse(stored) as Partial<ProgressState>;
+      const validSlugs = new Set(courseChapters.map((chapter) => chapter.slug));
+      return {
+        completedChapterSlugs: Array.isArray(parsed.completedChapterSlugs)
+          ? [
+              ...new Set(
+                parsed.completedChapterSlugs.filter(
+                  (slug): slug is string =>
+                    typeof slug === "string" && validSlugs.has(slug),
+                ),
+              ),
+            ]
+          : [],
+        quizAnswers:
+          parsed.quizAnswers && typeof parsed.quizAnswers === "object"
+            ? parsed.quizAnswers
+            : {},
+        updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
+      };
+    }
+
+    const legacyStored = window.localStorage.getItem(LEGACY_PROGRESS_KEY);
+    if (!legacyStored) return emptyProgress;
+
+    const legacy = JSON.parse(legacyStored) as {
+      completedChapterIds?: unknown;
+      quizAnswers?: unknown;
+      updatedAt?: unknown;
     };
+    const completedChapterSlugs = Array.isArray(legacy.completedChapterIds)
+      ? [
+          ...new Set(
+            legacy.completedChapterIds.flatMap((id) => {
+              if (typeof id !== "number") return [];
+              const slug = legacyChapterSlugs[id - 1];
+              return slug ? [slug] : [];
+            }),
+          ),
+        ]
+      : [];
+    const migrated: ProgressState = {
+      completedChapterSlugs,
+      quizAnswers:
+        legacy.quizAnswers && typeof legacy.quizAnswers === "object"
+          ? (legacy.quizAnswers as Record<string, string>)
+          : {},
+      updatedAt: typeof legacy.updatedAt === "string" ? legacy.updatedAt : "",
+    };
+    window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(migrated));
+    return migrated;
   } catch {
     return emptyProgress;
   }
@@ -80,25 +130,29 @@ export function CourseApp({ initialSlug }: { initialSlug: string }) {
   }
 
   function toggleComplete() {
-    const completed = progress.completedChapterIds.includes(chapter.id);
+    const completed = progress.completedChapterSlugs.includes(chapter.slug);
     persistProgress({
       ...progress,
-      completedChapterIds: completed
-        ? progress.completedChapterIds.filter((id) => id !== chapter.id)
-        : [...progress.completedChapterIds, chapter.id].sort((a, b) => a - b),
+      completedChapterSlugs: completed
+        ? progress.completedChapterSlugs.filter((slug) => slug !== chapter.slug)
+        : [...progress.completedChapterSlugs, chapter.slug].sort(
+            (first, second) =>
+              courseChapters.findIndex((item) => item.slug === first) -
+              courseChapters.findIndex((item) => item.slug === second),
+          ),
       updatedAt: new Date().toISOString(),
     });
   }
 
   const selectedAnswer = progress.quizAnswers[chapter.slug];
   const answeredCorrectly = selectedAnswer === chapter.quiz.correctOption;
-  const chapterCompleted = progress.completedChapterIds.includes(chapter.id);
+  const chapterCompleted = progress.completedChapterSlugs.includes(chapter.slug);
   const completionPercentage = useMemo(
     () =>
       Math.round(
-        (progress.completedChapterIds.length / courseChapters.length) * 100,
+        (progress.completedChapterSlugs.length / courseChapters.length) * 100,
       ),
-    [progress.completedChapterIds.length],
+    [progress.completedChapterSlugs.length],
   );
 
   return (
@@ -151,7 +205,7 @@ export function CourseApp({ initialSlug }: { initialSlug: string }) {
         <Sidebar
           chapters={courseChapters}
           activeChapterId={chapter.id}
-          completedChapterIds={progress.completedChapterIds}
+          completedChapterSlugs={progress.completedChapterSlugs}
           open={menuOpen}
           onClose={() => setMenuOpen(false)}
         />

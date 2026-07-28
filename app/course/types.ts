@@ -111,7 +111,7 @@ export interface CourseChapter {
 }
 
 export interface ProgressState {
-  completedChapterIds: number[];
+  completedChapterSlugs: string[];
   quizAnswers: Record<string, string>;
   updatedAt: string;
 }

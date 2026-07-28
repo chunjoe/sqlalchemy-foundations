@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,9 +28,14 @@ describe("CourseApp", () => {
     window.localStorage.clear();
   });
 
-  it("renders all eight chapters and the selected lesson", () => {
+  it("renders all ten chapters in sequential order and the selected lesson", () => {
     render(<CourseApp initialSlug="when-sql-executes" />);
 
+    expect(courseChapters).toHaveLength(10);
+    expect(courseChapters.map((chapter) => chapter.id)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
+    expect(new Set(courseChapters.map((chapter) => chapter.slug)).size).toBe(10);
     expect(
       screen.getByRole("heading", {
         level: 1,
@@ -34,6 +45,8 @@ describe("CourseApp", () => {
     expect(
       screen.getAllByRole("link", { name: /從 SQL 到 SQLAlchemy/ }),
     ).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /Alembic Migration/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /MVCC、隔離與鎖/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /實戰與最佳實務/ })).toBeInTheDocument();
     expect(screen.getByTestId("execution-flow")).toBeInTheDocument();
   });
@@ -60,7 +73,7 @@ describe("CourseApp", () => {
         expect(item.summary).not.toHaveLength(0);
         expect(item.paragraphs.length).toBeGreaterThan(0);
         expect(item.reference.href).toMatch(
-          /^https:\/\/docs\.sqlalchemy\.org\/en\/20\//,
+          /^https:\/\/(?:docs\.sqlalchemy\.org\/en\/20\/|alembic\.sqlalchemy\.org\/en\/latest\/|www\.postgresql\.org\/docs\/current\/)/,
         );
       }
     }
@@ -99,10 +112,41 @@ describe("CourseApp", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "完成本章" }));
     const stored = JSON.parse(
-      window.localStorage.getItem("sqlalchemy-course-progress-v1") ?? "{}",
+      window.localStorage.getItem("sqlalchemy-course-progress-v2") ?? "{}",
     );
-    expect(stored.completedChapterIds).toContain(4);
+    expect(stored.completedChapterSlugs).toContain("when-sql-executes");
     expect(stored.quizAnswers["when-sql-executes"]).toBe("a");
+  });
+
+  it("migrates completed chapter ids from v1 progress to stable slugs", async () => {
+    window.localStorage.setItem(
+      "sqlalchemy-course-progress-v1",
+      JSON.stringify({
+        completedChapterIds: [3, 6, 8],
+        quizAnswers: { "select-join-crud": "a" },
+        updatedAt: "2026-07-28T00:00:00.000Z",
+      }),
+    );
+
+    render(<CourseApp initialSlug="transactions-and-session" />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "已完成" })).toBeEnabled();
+    });
+
+    const migrated = JSON.parse(
+      window.localStorage.getItem("sqlalchemy-course-progress-v2") ?? "{}",
+    );
+    expect(migrated.completedChapterSlugs).toEqual([
+      "transactions-and-session",
+      "select-join-crud",
+      "address-book-practice",
+    ]);
+    expect(migrated.quizAnswers).toEqual({ "select-join-crud": "a" });
+    expect(migrated.completedChapterSlugs).not.toContain("alembic-migrations");
+    expect(migrated.completedChapterSlugs).not.toContain(
+      "mvcc-isolation-and-locks",
+    );
   });
 
   it("can hide and restore the SQL echo log", () => {

@@ -3,9 +3,11 @@ import chapter02Python from "../../course_examples/ch02_engine.py?raw";
 import chapter03Python from "../../course_examples/ch03_transactions.py?raw";
 import chapter04Python from "../../course_examples/ch04_execution_timing.py?raw";
 import chapter05Python from "../../course_examples/ch05_mapping.py?raw";
-import chapter06Python from "../../course_examples/ch06_query_crud.py?raw";
-import chapter07Python from "../../course_examples/ch07_relationships.py?raw";
-import chapter08Python from "../../course_examples/ch08_address_book.py?raw";
+import chapter06Python from "../../course_examples/ch06_migrations.py?raw";
+import chapter07Python from "../../course_examples/ch07_query_crud.py?raw";
+import chapter08Python from "../../course_examples/ch08_mvcc_locks.py?raw";
+import chapter09Python from "../../course_examples/ch09_relationships.py?raw";
+import chapter10Python from "../../course_examples/ch10_address_book.py?raw";
 import type { CourseChapter } from "./types";
 
 const unifiedTutorial = {
@@ -434,14 +436,14 @@ engine = create_engine(
   {
     id: 3,
     slug: "transactions-and-session",
-    shortTitle: "Transaction 與 Session",
-    title: "每一次資料庫對話，都在交易裡",
+    shortTitle: "交易、Session 與執行",
+    title: "選對執行入口，也要看見交易邊界",
     subtitle:
-      "Connection 管理 Core 交易；Session 是 ORM 的交易入口，內部仍會向 Engine 取得 Connection。兩者的 begin、commit、rollback 語意相同。",
+      "Connection.execute()、Session.execute() 與 Session.scalars() 都會送出 SQL，但回傳形狀、ORM identity map 與適用情境不同。",
     objectives: [
       "比較 commit-as-you-go 與 begin-once",
-      "理解 implicit BEGIN 與 rollback",
-      "選擇正確的 Session 範圍",
+      "選擇 Connection.execute、Session.execute 或 Session.scalars",
+      "處理 rollback、failed flush 與 SAVEPOINT",
     ],
     blocks: [
       {
@@ -473,21 +475,115 @@ engine = create_engine(
       },
       {
         type: "concept",
-        title: "Connection 與 Session 對照",
+        title: "三個執行入口不是同一種回傳值",
         paragraphs: [
-          "Connection.execute() 適合 Core；Session.execute()、Session.scalars() 適合 ORM。Session 用到資料庫時，會從 Engine 取出 Connection 並開始交易。",
-          "Session 還會維護 identity map 與待處理變更，因此它應該是一個清楚、有開始也有結束的工作單位，不是全域共用的資料容器。",
+          "Connection.execute() 是 Core 層入口，適合執行 Table、Column、text() 等 Core statement；它回傳欄位型 Row，不會替查詢結果建立或維護 ORM instances。",
+          "Session.execute() 可以執行 Core 或 ORM statement。傳入 select(User) 時，每個 Row 的第一欄是 User instance；Session.scalars(statement) 則等同 session.execute(statement).scalars()，直接取出每列第一欄。",
+          "Session 會維護 identity map，所以同一個 primary key 在同一 Session 內通常對應同一個 Python instance。這不是 Connection.execute() 會提供的能力。",
         ],
         bullets: [
-          "Engine／sessionmaker：通常是應用程式層級的長生命週期 factory。",
-          "Connection／Session：通常是一個 request、job 或 command 的短生命週期工作範圍。",
-          "Session 不是 thread-safe；不要讓同一個 Session 被多個並行工作共用。",
+          "connection.execute(select(user_table)) → Result[Row]，以 row.id／row.name 取欄位。",
+          "session.execute(select(User)) → Result[Row[User]]，以 row[0] 取 User。",
+          "session.scalars(select(User)) → ScalarResult[User]，直接迭代 User。",
+        ],
+      },
+      {
+        type: "code",
+        title: "同一份資料，用三種方法執行",
+        intro: "三段查詢都會送出 SELECT；差異在回傳形狀與 Session 是否參與 ORM 狀態管理。",
+        initialTab: "comparison",
+        tabs: [
+          {
+            id: "comparison",
+            label: "並列比較",
+            language: "python",
+            code: String.raw`user_table = User.__table__
+
+with engine.connect() as connection:
+    core_rows = connection.execute(
+        select(user_table).order_by(user_table.c.id)
+    ).all()
+    print(core_rows[0].name)  # "sandy"
+
+with Session(engine) as session:
+    orm_rows = session.execute(
+        select(User).order_by(User.id)
+    ).all()
+    print(orm_rows[0][0].name)  # "sandy"
+
+    users = session.scalars(
+        select(User).order_by(User.id)
+    ).all()
+    print(users[0].name)  # "sandy"
+
+    assert orm_rows[0][0] is users[0]  # identity map`,
+            caption: "Connection 回傳欄位 Row；Session 可以回傳 ORM instance。",
+          },
+          {
+            id: "result",
+            label: "結果形狀",
+            language: "text",
+            code: String.raw`Connection.execute(select(user_table))
+  → Result[Row]
+  → row.id / row.name
+
+Session.execute(select(User))
+  → Result[Row[User]]
+  → row[0] 是 User
+
+Session.scalars(select(User))
+  → ScalarResult[User]
+  → 每個元素直接是 User`,
+            caption: "先看 select() 選了什麼，再決定要保留 Row 還是只取第一欄。",
+          },
+          {
+            id: "full",
+            label: "完整可執行範例",
+            language: "python",
+            code: chapter03Python,
+            caption: "完整範例也驗證 rollback、failed flush recovery 與 SAVEPOINT。",
+          },
+        ],
+      },
+      {
+        type: "matrix",
+        title: "執行方法與結果速查",
+        intro: "Session.execute() 並非只能執行 ORM statement；選擇的重點是結果形狀與是否需要 ORM 狀態管理。",
+        rows: [
+          {
+            action: "Connection.execute(select(table))",
+            sql: "立即送出 SELECT",
+            transaction: "Connection 交易",
+            note: "回傳欄位 Row；不建立 ORM instance，也沒有 identity map",
+            status: "sent",
+          },
+          {
+            action: "Session.execute(select(User))",
+            sql: "立即送出 SELECT",
+            transaction: "Session 交易",
+            note: "回傳含 User 的 Row；多欄結果也應保留 Row",
+            status: "sent",
+          },
+          {
+            action: "Session.scalars(select(User))",
+            sql: "立即送出 SELECT",
+            transaction: "Session 交易",
+            note: "直接取每列第一欄；select(User) 時得到 User instances",
+            status: "sent",
+          },
+          {
+            action: "result.scalar_one()",
+            sql: "不額外送 SQL",
+            transaction: "沿用原交易",
+            note: "要求結果恰好一筆；零筆或多筆都拋出例外",
+            status: "none",
+          },
         ],
       },
       {
         type: "code",
         title: "成功就提交，失敗就回復",
-        initialTab: "core",
+        initialTab: "orm",
         tabs: [
           {
             id: "sql",
@@ -503,21 +599,43 @@ ROLLBACK;`,
             id: "core",
             label: "Core",
             language: "python",
-            code: chapter03Python,
+            code: String.raw`try:
+    with engine.begin() as connection:
+        connection.execute(update_counter)
+        raise RuntimeError("後續工作失敗")
+except RuntimeError:
+    pass
+# context manager 已自動 ROLLBACK`,
             caption: "engine.begin() 會依離開方式自動 commit 或 rollback。",
           },
           {
             id: "orm",
             label: "ORM Session",
             language: "python",
-            code: String.raw`SessionFactory = sessionmaker(engine)
+            code: String.raw`with Session(engine) as session:
+    session.add(User(email="duplicate@example.com"))
+    try:
+        session.flush()
+    except IntegrityError:
+        session.rollback()  # 要重用同一 Session，必須先回復
 
-with SessionFactory.begin() as session:
-    session.add(user)
-    session.add(address)
-# 正常離開：flush + COMMIT + close
-# 發生例外：ROLLBACK + close`,
-            caption: "SessionFactory.begin() 同時管理 Session 與交易範圍。",
+    users = session.scalars(select(User)).all()
+# 沒有 rollback 就繼續查詢，會得到 PendingRollbackError`,
+            caption: "底層交易即使已因 flush 失敗而中止，Session 仍需要顯式 rollback 重設狀態。",
+          },
+          {
+            id: "savepoint",
+            label: "SAVEPOINT",
+            language: "python",
+            code: String.raw`with Session(engine) as session, session.begin():
+    for row in rows:
+        try:
+            with session.begin_nested():
+                session.add(User(**row))
+        except IntegrityError:
+            rejected.append(row)
+# 壞資料只回復到 SAVEPOINT；其他列仍可一起 COMMIT`,
+            caption: "begin_nested() 適合整批資料中允許個別項目失敗的流程。",
           },
         ],
       },
@@ -528,75 +646,57 @@ with SessionFactory.begin() as session:
         tone: "info",
       },
       {
-        type: "concept",
-        title: "Result 要怎麼取值？",
-        paragraphs: [
-          "execute() 回傳 Result。選多欄時得到 Row；只需要 ORM entity 時，Session.scalars() 可以直接得到 ScalarResult，省去 row[0]。",
-        ],
-        bullets: [
-          "result.all()：取回所有 Row。",
-          "result.mappings()：改成類似唯讀 dict 的 RowMapping。",
-          "session.scalars(select(User))：直接迭代 User 物件。",
-          "scalar_one()：預期剛好一筆；零筆或多筆都會明確報錯。",
-        ],
-      },
-      {
         type: "review-questions",
         title: "本章完成後，你應該能回答",
         intro: "先在心裡回答，再展開卡片核對。三題可以各自展開，答案預設不會顯示。",
         items: [
           {
-            id: "commit-as-you-go-vs-begin-once",
-            question: "commit-as-you-go 與 begin-once 的交易邊界有什麼不同？",
-            summary: "前者在一個 Connection 內明確 commit／rollback 多段交易；後者用 context manager 包住一整個原子工作單位。",
+            id: "connection-session-execution-methods",
+            question: "Connection.execute()、Session.execute() 與 Session.scalars() 的差異是什麼？",
+            summary: "Connection 回傳 Core 欄位 Row；Session.execute 保留完整 Row 並參與 ORM 狀態管理；Session.scalars 直接取每列第一欄。",
             paragraphs: [
-              "使用 engine.connect() 時，可以執行一批語句後 connection.commit()，接著下一次 execute 又 autobegin 新交易；這是 commit-as-you-go，適合確實需要在同一段連線使用期間分段提交的流程。",
-              "使用 engine.begin() 時，區塊本身就是一個 begin-once 交易邊界。正常離開自動 commit，例外離開自動 rollback。當多個步驟必須全部成功或全部失敗時，這種寫法通常最容易看出原子性。",
+              "Connection.execute() 位於 Core 層，執行 Table、Column 或 text() statement 後回傳欄位型 Row，不建立 ORM instances。Session.execute() 可以接收 Core 或 ORM statement；select(User) 的結果 Row 會以 User instance 為第一欄，且該 instance 受 identity map 管理。",
+              "Session.scalars(statement) 是 session.execute(statement).scalars() 的便利形式，只保留每列第一欄。select(User) 時直接得到 User；select(User.name, User.email) 若仍使用 scalars()，email 會被丟掉，所以多欄查詢應使用 execute() 保留 Row。",
             ],
             code: {
               language: "python",
-              label: "兩種交易框架",
-              code: String.raw`# commit-as-you-go
-with engine.connect() as connection:
-    connection.execute(first_statement)
-    connection.commit()
-    connection.execute(second_statement)  # autobegin 新交易
-    connection.commit()
+              label: "依結果形狀選入口",
+              code: String.raw`core_rows = connection.execute(
+    select(User.__table__)
+).all()
 
-# begin-once
-with engine.begin() as connection:
-    connection.execute(first_statement)
-    connection.execute(second_statement)
-# 正常離開才一起 COMMIT；例外則全部 ROLLBACK`,
+orm_rows = session.execute(
+    select(User.name, User.email)
+).all()
+
+users = session.scalars(select(User)).all()`,
             },
             reference: {
-              label: "Working with Transactions and the DBAPI",
-              href: "https://docs.sqlalchemy.org/en/20/tutorial/dbapi_transactions.html",
+              label: "Selecting ORM Entities and Attributes",
+              href: "https://docs.sqlalchemy.org/en/20/orm/queryguide/select.html",
             },
           },
           {
             id: "implicit-begin-and-rollback",
-            question: "log 裡的 BEGIN (implicit) 代表什麼，失敗後為什麼仍要 rollback？",
-            summary: "它表示 SQLAlchemy 已把 DBAPI 的隱含交易納入管理；rollback 會取消這個交易內尚未提交的所有變更。",
+            question: "log 裡的 BEGIN (implicit) 代表什麼，flush 失敗後為什麼仍要 rollback？",
+            summary: "BEGIN (implicit) 表示 DBAPI 交易已納入管理；flush 失敗後要 rollback 取消變更並重設 Session 的失敗狀態。",
             paragraphs: [
               "Python DBAPI 通常沒有獨立的 begin() 方法：第一個需要資料庫工作的動作會讓交易自然開始。SQLAlchemy 將這個狀態記成 BEGIN (implicit)，但這行 log 通常不表示真的送出一條文字 BEGIN。",
-              "一旦交易內有任何步驟失敗，就要 rollback 才能取消尚未提交的變更並恢復可繼續使用的交易狀態。engine.begin() 或 SessionFactory.begin() 的 context manager 會在例外路徑自動完成這件事，然後讓例外繼續往外傳。",
+              "context manager 會在例外離開時自動 rollback。若程式在同一個 Session 內自行捕捉 IntegrityError，底層交易雖已中止，仍必須呼叫 session.rollback() 重設 Session；否則後續查詢會得到 PendingRollbackError。begin_nested() 則可用 SAVEPOINT 把回復範圍縮小到單一項目。",
             ],
             code: {
               language: "python",
-              label: "例外路徑",
+              label: "捕捉 flush 錯誤後恢復",
               code: String.raw`try:
-    with engine.begin() as connection:
-        connection.execute(update_counter)
-        raise RuntimeError("後續工作失敗")
-except RuntimeError:
-    pass
+    session.flush()
+except IntegrityError:
+    session.rollback()
 
-# context manager 已 ROLLBACK；update_counter 不會留下`,
+users = session.scalars(select(User)).all()`,
             },
             reference: {
-              label: "Begin Once",
-              href: "https://docs.sqlalchemy.org/en/20/tutorial/dbapi_transactions.html#begin-once",
+              label: "Session Basics — Flushing",
+              href: "https://docs.sqlalchemy.org/en/20/orm/session_basics.html#flushing",
             },
           },
           {
@@ -936,14 +1036,14 @@ same_user = session.get(User, user.id)
   {
     id: 5,
     slug: "declarative-mapping",
-    shortTitle: "ORM Mapping",
-    title: "把資料表規則寫成有型別的 Python 類別",
+    shortTitle: "Model 與首次建表",
+    title: "從 Database Model 建立第一版 Schema",
     subtitle:
-      "Declarative mapping 同時建立 Python 類別行為與 Table metadata。類別描述結構，instance 代表某一列在目前 Session 交易中的狀態。",
+      "Declarative Model 同時描述 Python 類別與 Table metadata；只有 create_all() 或 migration 才會真正改變資料庫 schema。",
     objectives: [
       "使用 DeclarativeBase、Mapped 與 mapped_column",
-      "建立 primary key、foreign key 與 relationship",
-      "分清楚 metadata definition 與 DDL execution",
+      "建立 nullable、unique、primary key、foreign key 與 relationship",
+      "分清楚 Model、MetaData、create_all 與 migration",
     ],
     blocks: [
       {
@@ -984,6 +1084,19 @@ same_user = session.get(User, user.id)
         ],
       },
       {
+        type: "concept",
+        title: "替 constraints 建立可預測的名字",
+        paragraphs: [
+          "MetaData.naming_convention 讓 primary key、unique 與 foreign key constraints 擁有穩定名稱。這些名字會出現在資料庫 schema、錯誤訊息與 Alembic migration 中，比資料庫自動產生的匿名名稱更容易審查與回復。",
+        ],
+        bullets: [
+          "pk_user_account：user_account 的 primary key。",
+          "uq_user_account_name：name 的 unique constraint。",
+          "fk_address_user_id_user_account：address.user_id 指向 user_account。",
+          "命名規則應在第一個 migration 前確定，避免日後只為改名產生大量 schema 差異。",
+        ],
+      },
+      {
         type: "code",
         title: "User 與 Address 的完整 typed mapping",
         initialTab: "orm",
@@ -995,16 +1108,19 @@ same_user = session.get(User, user.id)
             code: String.raw`CREATE TABLE user_account (
     id INTEGER NOT NULL,
     name VARCHAR NOT NULL,
-    fullname VARCHAR NOT NULL,
-    PRIMARY KEY (id)
+    fullname VARCHAR,
+    CONSTRAINT pk_user_account PRIMARY KEY (id),
+    CONSTRAINT uq_user_account_name UNIQUE (name)
 );
 
 CREATE TABLE address (
     id INTEGER NOT NULL,
     email_address VARCHAR NOT NULL,
     user_id INTEGER NOT NULL,
-    PRIMARY KEY (id),
-    FOREIGN KEY(user_id) REFERENCES user_account (id)
+    CONSTRAINT pk_address PRIMARY KEY (id),
+    CONSTRAINT uq_address_email_address UNIQUE (email_address),
+    CONSTRAINT fk_address_user_id_user_account
+      FOREIGN KEY(user_id) REFERENCES user_account (id)
 );`,
             caption: "metadata.create_all() 會依 dependency order 產生對應 DDL。",
           },
@@ -1028,7 +1144,7 @@ metadata.create_all(engine)`,
             label: "Declarative ORM",
             language: "python",
             code: chapter05Python,
-            caption: "inspect(engine) 會向資料庫反查已建立的 table names。",
+            caption: "完整範例也用 inspect(engine) 驗證 nullable、unique 與 foreign key 名稱。",
           },
         ],
       },
@@ -1042,7 +1158,8 @@ metadata.create_all(engine)`,
         type: "concept",
         title: "create_all 不是 migration 工具",
         paragraphs: [
-          "create_all() 適合教學、測試與建立全新 schema。它不會安全地推導既有 production schema 應如何演進；正式 migration 通常交給 Alembic，本課程第一版不展開。",
+          "create_all() 會檢查哪些資料表尚不存在並建立它們，適合教學、測試與全新 schema；它不會把既有欄位安全地改名、改型別或搬移資料。正式 schema 演進交給下一章的 Alembic migration。",
+          "production 流程也不應用 drop_all() 加 create_all() 假裝升級，因為那會直接刪除現有資料。Model 是目標結構，migration 才是從舊版本走到新版本的可審查步驟。",
         ],
       },
       {
@@ -1165,6 +1282,264 @@ class Address(Base):
   },
   {
     id: 6,
+    slug: "alembic-migrations",
+    shortTitle: "Alembic Migration",
+    title: "讓 Schema 變更可以審查、升級，也可以回復",
+    subtitle:
+      "Model 描述目前想要的結構；Alembic revision 記錄資料庫如何從一個版本走到下一個版本。",
+    objectives: [
+      "建立連結 Base.metadata 的 Alembic environment",
+      "產生並審查 upgrade 與 downgrade",
+      "用 current、history、check 與 inspector 驗證 schema",
+    ],
+    blocks: [
+      {
+        type: "flow",
+        title: "一次安全的 schema 變更流程",
+        steps: [
+          {
+            title: "修改 Model",
+            detail: "先把 Address 與 ForeignKey 加到目標 MetaData。",
+            code: "class Address(Base):",
+            tone: "orm",
+          },
+          {
+            title: "產生候選 revision",
+            detail: "Alembic 比較 target_metadata 與目前資料庫，但輸出仍需人工審查。",
+            code: 'alembic revision --autogenerate -m "add address"',
+            tone: "core",
+          },
+          {
+            title: "審查雙向步驟",
+            detail: "確認 upgrade 建立正確結構，downgrade 能回到上一個可用版本。",
+            tone: "neutral",
+          },
+          {
+            title: "套用並驗證",
+            detail: "upgrade head 後查 current、schema 與實際資料，再把 revision 一起進版控。",
+            code: "alembic upgrade head",
+            tone: "commit",
+          },
+        ],
+      },
+      {
+        type: "concept",
+        title: "env.py 是 Model 與 migration 的橋",
+        paragraphs: [
+          "Alembic 的 env.py 會建立資料庫連線，並把 Base.metadata 設成 target_metadata。使用 --autogenerate 時，Alembic 反查目前 schema，再與這份 MetaData 比較，產生候選 upgrade／downgrade operations。",
+          "正式執行的是已進版控的 revision 檔，不是應用程式啟動時臨時呼叫 create_all()。因此每個環境都能從相同 revision chain 得到可追蹤的 schema 版本。",
+        ],
+        bullets: [
+          "alembic current：目前資料庫 revision。",
+          "alembic history：revision chain 與先後關係。",
+          "alembic upgrade head：升到最新版本。",
+          "alembic downgrade -1：退回一個版本。",
+          "alembic check：檢查 Model 是否還有未產生的 schema 差異。",
+        ],
+      },
+      {
+        type: "code",
+        title: "從第一版 User 升級到 User／Address",
+        initialTab: "commands",
+        tabs: [
+          {
+            id: "commands",
+            label: "操作指令",
+            language: "bash",
+            code: String.raw`alembic current
+alembic history
+
+# 修改 models.py 後產生候選檔
+alembic revision --autogenerate -m "add address"
+
+# 先人工審查 revision，再套用
+alembic upgrade head
+alembic check
+
+# 驗證回復路徑
+alembic downgrade -1
+alembic upgrade head`,
+            caption: "Migration revision 與 Model 變更必須在同一次程式碼審查中進版控。",
+          },
+          {
+            id: "revision",
+            label: "第二個 revision",
+            language: "python",
+            code: String.raw`revision = "0002"
+down_revision = "0001"
+
+def upgrade() -> None:
+    op.create_table(
+        "address",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("email_address", sa.String(200), nullable=False),
+        sa.Column("user_id", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["user_id"], ["user_account.id"],
+            name=op.f("fk_address_user_id_user_account"),
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_address")),
+    )
+
+def downgrade() -> None:
+    op.drop_table("address")`,
+            caption: "upgrade 與 downgrade 都是明確、可審查的 schema 操作。",
+          },
+          {
+            id: "runner",
+            label: "完整驗證程式",
+            language: "python",
+            code: chapter06Python,
+            caption: "範例使用暫存 SQLite 檔升級、降級、再升級，不會在專案留下資料庫檔。",
+          },
+        ],
+      },
+      {
+        type: "callout",
+        title: "autogenerate 不是 autopilot",
+        body: "Autogenerate 會產生候選差異，但無法可靠判斷欄位或資料表是改名還是刪除後重建，也不知道資料應如何搬移。每個 revision 都必須人工審查，必要時補上 data migration。",
+        tone: "warning",
+      },
+      {
+        type: "matrix",
+        title: "create_all 與 Alembic 的責任邊界",
+        rows: [
+          {
+            action: "Base.metadata.create_all()",
+            sql: "建立缺少的資料表",
+            transaction: "首次建置",
+            note: "適合教學、測試與全新資料庫；不修改既有欄位",
+            status: "sent",
+          },
+          {
+            action: "revision --autogenerate",
+            sql: "反查並比較 schema",
+            transaction: "不套用變更",
+            note: "只產生候選 Python migration，必須人工審查",
+            status: "maybe",
+          },
+          {
+            action: "upgrade head",
+            sql: "依 revision 執行 DDL",
+            transaction: "更新版本",
+            note: "套用已進版控且通過審查的變更",
+            status: "committed",
+          },
+          {
+            action: "downgrade -1",
+            sql: "執行 downgrade DDL",
+            transaction: "回到上一版",
+            note: "先在測試資料庫驗證；有資料損失風險時需特別設計",
+            status: "sent",
+          },
+        ],
+      },
+      {
+        type: "review-questions",
+        title: "本章完成後，你應該能回答",
+        intro: "先在心裡回答，再展開卡片核對。三題可以各自展開，答案預設不會顯示。",
+        items: [
+          {
+            id: "create-all-vs-alembic",
+            question: "為什麼 production schema 演進不能只靠 create_all()？",
+            summary: "create_all 只建立缺少的表；Alembic revision 才記錄既有 schema 如何逐步升級與回復。",
+            paragraphs: [
+              "create_all() 會檢查 Table 是否存在，但不會安全推導欄位改名、型別變更、constraint 調整或資料搬移。拿 drop_all() 重建更會刪除現有資料。",
+              "Alembic 把每次變更寫成帶 revision 與 down_revision 的版本檔。部署環境依相同 chain 升級，團隊也能在程式碼審查中看見 upgrade、downgrade 與資料相容性。",
+            ],
+            code: {
+              language: "bash",
+              label: "部署套用已審查 revision",
+              code: String.raw`alembic current
+alembic upgrade head`,
+            },
+            reference: {
+              label: "Alembic Tutorial",
+              href: "https://alembic.sqlalchemy.org/en/latest/tutorial.html",
+            },
+          },
+          {
+            id: "target-metadata-autogenerate",
+            question: "target_metadata 在 autogenerate 中扮演什麼角色？",
+            summary: "它提供 Model 所描述的目標 schema，讓 Alembic 與資料庫目前反查結果比較並產生候選 operations。",
+            paragraphs: [
+              "env.py 將 Base.metadata 傳給 MigrationContext。當 revision --autogenerate 執行時，Alembic 讀取現有資料庫 schema，再找出相對於目標 MetaData 的 table、column、constraint 等差異。",
+              "比較結果只是候選。改名常被判斷成 drop 加 create，資料轉換也無法從型別宣告推導，因此 revision 生成後必須閱讀並修正，不能未審查就 upgrade。",
+            ],
+            code: {
+              language: "python",
+              label: "env.py",
+              code: String.raw`from app.models import Base
+
+target_metadata = Base.metadata
+context.configure(
+    connection=connection,
+    target_metadata=target_metadata,
+    compare_type=True,
+)`,
+            },
+            reference: {
+              label: "Auto Generating Migrations",
+              href: "https://alembic.sqlalchemy.org/en/latest/autogenerate.html",
+            },
+          },
+          {
+            id: "verify-migration-chain",
+            question: "如何驗證一個 migration 不只升級成功，也能安全維護？",
+            summary: "測試 upgrade、schema 結果、revision 版本、downgrade，再重新 upgrade，並以 check 防止漏掉 Model 差異。",
+            paragraphs: [
+              "測試應從空資料庫升到第一版，確認只有預期的表；再升到 head 驗證新增表、foreign key 與 alembic_version。接著 downgrade 一版確認舊結構可恢復，最後再升回 head。",
+              "有正式資料時還要驗證資料保留與轉換，而不只檢查表名。alembic check 可在 CI 中偵測 Model 已變更但尚未建立 revision 的情況。",
+            ],
+            code: {
+              language: "bash",
+              label: "雙向驗證",
+              code: String.raw`alembic upgrade head
+alembic downgrade -1
+alembic upgrade head
+alembic check`,
+            },
+            reference: {
+              label: "Running Alembic Check",
+              href: "https://alembic.sqlalchemy.org/en/latest/autogenerate.html#running-alembic-check-to-test-for-new-upgrade-operations",
+            },
+          },
+        ],
+      },
+    ],
+    quiz: {
+      question: "執行 alembic revision --autogenerate 後，下一步應該做什麼？",
+      options: [
+        { id: "a", label: "人工審查並修正 upgrade／downgrade" },
+        { id: "b", label: "直接刪除舊資料庫" },
+        { id: "c", label: "改用 create_all 覆蓋 schema" },
+      ],
+      correctOption: "a",
+      explanation:
+        "Autogenerate 只產生候選 migration；改名、資料搬移與複雜 constraint 必須人工確認。",
+    },
+    references: [
+      {
+        label: "Alembic Tutorial",
+        href: "https://alembic.sqlalchemy.org/en/latest/tutorial.html",
+      },
+      {
+        label: "Auto Generating Migrations",
+        href: "https://alembic.sqlalchemy.org/en/latest/autogenerate.html",
+      },
+    ],
+    sqlLog: [
+      { kind: "comment", text: "# alembic upgrade 0001" },
+      { kind: "sql", text: "CREATE TABLE user_account (...)" },
+      { kind: "sql", text: "INSERT INTO alembic_version VALUES ('0001')" },
+      { kind: "comment", text: "# alembic upgrade head" },
+      { kind: "sql", text: "CREATE TABLE address (... FOREIGN KEY ...)" },
+      { kind: "sql", text: "UPDATE alembic_version SET version_num='0002'" },
+      { kind: "success", text: "-- current revision: 0002 (head)" },
+    ],
+  },
+  {
+    id: 7,
     slug: "select-join-crud",
     shortTitle: "SELECT、JOIN 與 CRUD",
     title: "把 SQL 結構翻成可組合的 Python Expression",
@@ -1241,22 +1616,22 @@ rows = session.execute(statement).all()`,
             id: "orm",
             label: "完整範例",
             language: "python",
-            code: chapter06Python,
+            code: chapter07Python,
             caption: "範例會建立資料、執行 JOIN 與 aggregate，並 assert 結果。",
           },
         ],
       },
       {
         type: "concept",
-        title: "execute 還是 scalars？",
+        title: "從結果集合取一個值時，也要表達基數契約",
         paragraphs: [
-          "選多個欄位或需要 Row 時用 Session.execute()。只選一個 entity 或一個 scalar expression 時，Session.scalars() 會直接取出每列第一個元素。",
+          "第 3 章已比較 execute() 與 scalars() 的結果形狀。本章更進一步區分「多列第一欄」、「第一列第一欄」與「必須剛好一筆」：API 的選擇應讓資料筆數異常明確失敗，而不是被悄悄忽略。",
         ],
         bullets: [
           "session.execute(select(User.name, User.fullname)) → Result[Row]。",
-          "session.scalars(select(User)) → ScalarResult[User]。",
-          "session.scalar(select(func.count(User.id))) → 單一 scalar 值。",
-          "scalar_one() 適合業務規則明確要求「剛好一筆」的查詢。",
+          "session.scalars(select(User)) → 多列第一欄，得到 ScalarResult[User]。",
+          "session.scalar(select(func.count(User.id))) → 第一列第一欄。",
+          "result.scalar_one() → 必須剛好一列一欄；零筆或多筆都報錯。",
         ],
       },
       {
@@ -1427,7 +1802,318 @@ session.commit()`,
     ],
   },
   {
-    id: 7,
+    id: 8,
+    slug: "mvcc-isolation-and-locks",
+    shortTitle: "MVCC、隔離與鎖",
+    title: "兩個交易同時工作時，誰看得到什麼？",
+    subtitle:
+      "MVCC 決定 snapshot 可見性；atomic UPDATE、row lock 與 retry 則保護並行寫入的正確性。",
+    objectives: [
+      "比較 READ COMMITTED 與 REPEATABLE READ 的 snapshot",
+      "重現 lost update 並選擇 atomic update 或 row lock",
+      "使用 FOR UPDATE、NOWAIT、SKIP LOCKED 與 retry",
+    ],
+    blocks: [
+      {
+        type: "flow",
+        title: "先把並行問題拆成四個問題",
+        steps: [
+          {
+            title: "讀到哪個版本",
+            detail: "隔離層級決定同一交易的後續 SELECT 使用新 snapshot 還是固定 snapshot。",
+            tone: "core",
+          },
+          {
+            title: "ORM 是否重載",
+            detail: "即使資料庫允許看到新版本，Session identity map 也可能保留已載入 instance。",
+            code: "session.refresh(account)",
+            tone: "orm",
+          },
+          {
+            title: "寫入是否競爭",
+            detail: "read-modify-write 可能讓兩個工作根據同一個舊值覆蓋彼此。",
+            tone: "neutral",
+          },
+          {
+            title: "失敗如何恢復",
+            detail: "NOWAIT、deadlock 或 serialization failure 都要 rollback，再依策略 retry。",
+            tone: "commit",
+          },
+        ],
+      },
+      {
+        type: "concept",
+        title: "MVCC 讓 reader 與 writer 不必永遠互相阻塞",
+        paragraphs: [
+          "PostgreSQL 以多版本並行控制保存資料列版本。READ COMMITTED 的每個 statement 取得新的 snapshot，所以同一交易第二次 SELECT 可能看見別人剛 commit 的值；REPEATABLE READ 則讓整個交易維持第一次查詢建立的 snapshot。",
+          "這是資料庫可見性，不等同 ORM instance 是否刷新。Session 已載入某個 primary key 後，identity map 會維持同一個 Python object；需要重新讀取時使用 expire()、refresh() 或 populate_existing，而且資料庫隔離層級仍然是最終上限。",
+        ],
+      },
+      {
+        type: "code",
+        title: "Transaction A 讀兩次，Transaction B 在中間提交",
+        initialTab: "timeline",
+        tabs: [
+          {
+            id: "timeline",
+            label: "交易時間線",
+            language: "text",
+            code: String.raw`初始 balance = 100
+
+Transaction A              Transaction B
+------------------------   ------------------------
+BEGIN
+SELECT balance → 100
+                           BEGIN
+                           UPDATE balance = 120
+                           COMMIT
+SELECT balance → ?
+COMMIT
+
+READ COMMITTED  → 第二次是 120
+REPEATABLE READ → 第二次仍是 100
+新交易           → 120`,
+            caption: "同樣的 SQL 時間線，隔離層級不同就可能得到不同答案。",
+          },
+          {
+            id: "core",
+            label: "Core 範例",
+            language: "python",
+            code: String.raw`reader_engine = engine.execution_options(
+    isolation_level="REPEATABLE READ"
+)
+
+with reader_engine.connect() as reader:
+    transaction = reader.begin()
+    first = reader.scalar(select(account.c.balance))
+
+    with engine.begin() as writer:
+        writer.execute(
+            update(account).values(balance=120)
+        )
+
+    second = reader.scalar(select(account.c.balance))
+    transaction.commit()
+
+assert (first, second) == (100, 100)`,
+            caption: "範例使用 Core Connection，避免 ORM identity map 把資料庫 snapshot 行為遮住。",
+          },
+          {
+            id: "full",
+            label: "完整 PostgreSQL 範例",
+            language: "python",
+            code: chapter08Python,
+            caption: "完整範例也重現 lost update、atomic update 與 FOR UPDATE NOWAIT。",
+          },
+        ],
+      },
+      {
+        type: "concept",
+        title: "Lost update：兩個正確步驟組合成錯誤結果",
+        paragraphs: [
+          "假設兩個 transaction 都先讀到 balance 100，在 Python 各自計算 100 + 10，再依序 UPDATE balance = 110。兩次交易都成功 commit，資料庫最後卻只有 110；較晚的絕對值寫入覆蓋了先前結果。",
+          "若操作只是遞增，最簡單的修正通常是單一 atomic UPDATE：SET balance = balance + 10，讓資料庫在鎖住最新 row version 後計算。只有必須先讀取多個欄位並執行複雜決策時，才考慮 SELECT ... FOR UPDATE 包住讀取與寫入。",
+        ],
+        bullets: [
+          "優先：把條件與計算放進單一 UPDATE，並檢查 rowcount 或 RETURNING。",
+          "需要 read-modify-write：在同一短交易中 SELECT ... FOR UPDATE，再更新並立即 commit。",
+          "不要在持鎖期間呼叫外部 API、等待使用者輸入或做長時間運算。",
+        ],
+      },
+      {
+        type: "code",
+        title: "從 lost update 到兩種修正",
+        initialTab: "wrong",
+        tabs: [
+          {
+            id: "wrong",
+            label: "錯誤 read-modify-write",
+            language: "python",
+            code: String.raw`current = connection.scalar(
+    select(account.c.balance).where(account.c.id == 1)
+)
+# 兩個 worker 都在這裡讀到 100
+connection.execute(
+    update(account)
+    .where(account.c.id == 1)
+    .values(balance=current + 10)
+)
+# 最後可能只有 110`,
+            caption: "交易成功不代表業務結果一定正確。",
+          },
+          {
+            id: "atomic",
+            label: "Atomic UPDATE",
+            language: "python",
+            code: String.raw`result = connection.execute(
+    update(account)
+    .where(account.c.id == 1)
+    .values(balance=account.c.balance + 10)
+    .returning(account.c.balance)
+)
+new_balance = result.scalar_one()`,
+            caption: "不需要先把舊值搬到 Python，競爭範圍更短。",
+          },
+          {
+            id: "lock",
+            label: "FOR UPDATE",
+            language: "python",
+            code: String.raw`account_row = session.scalar(
+    select(Account)
+    .where(Account.id == account_id)
+    .with_for_update()
+)
+account_row.balance += 10
+# transaction 結束前，其他 writer 無法取得同一列的衝突鎖`,
+            caption: "需要根據目前資料做多步業務判斷時，再使用 pessimistic row lock。",
+          },
+        ],
+      },
+      {
+        type: "matrix",
+        title: "鎖等待策略怎麼選",
+        rows: [
+          {
+            action: "with_for_update()",
+            sql: "SELECT ... FOR UPDATE",
+            transaction: "等待列鎖",
+            note: "保護 read-modify-write；交易必須短",
+            status: "sent",
+          },
+          {
+            action: "with_for_update(nowait=True)",
+            sql: "FOR UPDATE NOWAIT",
+            transaction: "立即成功或失敗",
+            note: "適合 UI／API 不應長時間等待，失敗後 rollback 並回應或 retry",
+            status: "maybe",
+          },
+          {
+            action: "with_for_update(skip_locked=True)",
+            sql: "FOR UPDATE SKIP LOCKED",
+            transaction: "略過已鎖列",
+            note: "適合多 worker 工作佇列；不適合要求完整結果的查詢",
+            status: "sent",
+          },
+          {
+            action: "SERIALIZABLE + retry",
+            sql: "可能 serialization failure",
+            transaction: "整個交易重跑",
+            note: "重試單位必須是完整 use case，而且操作需可安全重試",
+            status: "maybe",
+          },
+        ],
+      },
+      {
+        type: "callout",
+        title: "SQLite 不是這一章的 PostgreSQL 替身",
+        body: "SQLite 可以示範基本 commit／rollback，但其單 writer、檔案鎖與 WAL snapshot 行為不同，也不提供 PostgreSQL 式 SELECT FOR UPDATE row lock。本章的可執行結論以 PostgreSQL 為準。",
+        tone: "warning",
+      },
+      {
+        type: "review-questions",
+        title: "本章完成後，你應該能回答",
+        intro: "先在心裡回答，再展開卡片核對。三題可以各自展開，答案預設不會顯示。",
+        items: [
+          {
+            id: "read-committed-repeatable-read",
+            question: "READ COMMITTED 與 REPEATABLE READ 的第二次 SELECT 有何不同？",
+            summary: "READ COMMITTED 每個 statement 取得新 snapshot；REPEATABLE READ 在整個交易維持第一次查詢建立的 snapshot。",
+            paragraphs: [
+              "在 PostgreSQL READ COMMITTED 中，Transaction B 在兩次 SELECT 之間 commit 後，Transaction A 的第二次 SELECT 可以看見新值。這是 PostgreSQL 的預設隔離層級。",
+              "REPEATABLE READ 的 Transaction A 會繼續讀到原 snapshot；只有結束該交易並開始新交易後才看見 B 的版本。ORM identity map 可能再多一層快取，因此測 snapshot 時應先用 Core，或明確刷新 ORM instance。",
+            ],
+            code: {
+              language: "python",
+              label: "設定 Engine 隔離層級",
+              code: String.raw`repeatable_engine = engine.execution_options(
+    isolation_level="REPEATABLE READ"
+)`,
+            },
+            reference: {
+              label: "PostgreSQL Transaction Isolation",
+              href: "https://www.postgresql.org/docs/current/transaction-iso.html",
+            },
+          },
+          {
+            id: "lost-update-fixes",
+            question: "Lost update 為什麼會發生，應優先怎麼修正？",
+            summary: "多個交易根據同一舊值寫回絕對值會互相覆蓋；能用單一 conditional／atomic UPDATE 時應優先採用。",
+            paragraphs: [
+              "交易隔離會防止讀到未提交資料，但不會自動理解 Python 中的業務計算。兩個交易都讀 100，再各自 UPDATE 110，最後就可能少掉一次加總。",
+              "balance = balance + 10 讓資料庫在同一個 UPDATE 中讀取最新 row version 並計算，通常比先 SELECT 再鎖更簡單。如果判斷跨多欄或多表，才以 FOR UPDATE 鎖住真正需要的列並保持交易短。",
+            ],
+            code: {
+              language: "python",
+              label: "Atomic increment",
+              code: String.raw`update(Account).where(
+    Account.id == account_id
+).values(
+    balance=Account.balance + amount
+)`,
+            },
+            reference: {
+              label: "PostgreSQL Data Consistency Checks",
+              href: "https://www.postgresql.org/docs/current/applevel-consistency.html",
+            },
+          },
+          {
+            id: "nowait-skip-locked-retry",
+            question: "NOWAIT、SKIP LOCKED 與 retry 分別適合什麼情境？",
+            summary: "NOWAIT 適合立即失敗；SKIP LOCKED 適合工作佇列；deadlock／serialization failure 則 rollback 後重跑完整交易。",
+            paragraphs: [
+              "NOWAIT 在無法立刻取得 row lock 時直接報錯，讓 API 決定回應衝突或做有限次 retry。SKIP LOCKED 不等待已被其他 worker 取走的列，適合多 consumer 從 queue 挑工作，但會刻意回傳不完整集合。",
+              "Deadlock 與 SERIALIZABLE serialization failure 都表示目前交易不能繼續。程式必須 rollback，並從 use case 開頭重新執行，而不是只重送最後一條 SQL；重試次數也要有上限與退避。",
+            ],
+            code: {
+              language: "python",
+              label: "立即偵測鎖競爭",
+              code: String.raw`select(Account).where(
+    Account.id == account_id
+).with_for_update(nowait=True)`,
+            },
+            reference: {
+              label: "PostgreSQL Explicit Locking",
+              href: "https://www.postgresql.org/docs/current/explicit-locking.html",
+            },
+          },
+        ],
+      },
+    ],
+    quiz: {
+      question: "兩個交易都把讀到的 balance 100 加 10 後寫回，如何最簡單避免最後只剩 110？",
+      options: [
+        { id: "a", label: "使用 balance = balance + 10 的 atomic UPDATE" },
+        { id: "b", label: "在 Python 多讀一次相同物件" },
+        { id: "c", label: "把 Session 設成全域共用" },
+      ],
+      correctOption: "a",
+      explanation:
+        "單一 atomic UPDATE 讓資料庫基於最新 row version 計算，避免兩個 Python 舊值互相覆蓋。",
+    },
+    references: [
+      {
+        label: "PostgreSQL Concurrency Control",
+        href: "https://www.postgresql.org/docs/current/mvcc.html",
+      },
+      {
+        label: "SQLAlchemy Transaction Isolation",
+        href: "https://docs.sqlalchemy.org/en/20/orm/session_transaction.html#setting-transaction-isolation-levels-dbapi-autocommit",
+      },
+    ],
+    sqlLog: [
+      { kind: "transaction", text: "BEGIN ISOLATION LEVEL REPEATABLE READ" },
+      { kind: "sql", text: "SELECT balance FROM course_account WHERE id = 1" },
+      { kind: "success", text: "-- 100 (snapshot established)" },
+      { kind: "comment", text: "# another transaction UPDATEs to 120 and COMMITs" },
+      { kind: "sql", text: "SELECT balance FROM course_account WHERE id = 1" },
+      { kind: "success", text: "-- still 100 in this snapshot" },
+      { kind: "transaction", text: "COMMIT" },
+      { kind: "sql", text: "SELECT balance FROM course_account WHERE id = 1 FOR UPDATE NOWAIT" },
+      { kind: "success", text: "-- lock acquired or lock_not_available immediately" },
+    ],
+  },
+  {
+    id: 9,
     slug: "relationships-and-n-plus-one",
     shortTitle: "Relationship 與 N+1",
     title: "最危險的 SQL，常藏在屬性存取裡",
@@ -1514,7 +2200,7 @@ users = session.scalars(statement).all()
             id: "orm",
             label: "可執行比較",
             language: "python",
-            code: chapter07Python,
+            code: chapter09Python,
             caption: "事件監聽器實際計算 lazy 與 selectin load 的 SELECT 次數。",
           },
         ],
@@ -1688,7 +2374,7 @@ select(User).options(raiseload(User.addresses))`,
     ],
   },
   {
-    id: 8,
+    id: 10,
     slug: "address-book-practice",
     shortTitle: "實戰與最佳實務",
     title: "把觀念組成一個可靠的資料存取層",
@@ -1765,7 +2451,7 @@ def one_use_case() -> None:
             id: "orm",
             label: "完整實作",
             language: "python",
-            code: chapter08Python,
+            code: chapter10Python,
             caption: "這份範例由 pytest 實際建立資料表、寫入並查回。",
           },
         ],

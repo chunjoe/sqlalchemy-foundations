@@ -8,28 +8,32 @@ import {
   CircleDot,
   Database,
   GitBranch,
+  History,
   Layers3,
+  LockKeyhole,
   TimerReset,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import type { CourseChapter } from "./types";
 
-const chapterIcons = [
-  Braces,
-  Database,
-  Layers3,
-  TimerReset,
-  Boxes,
-  GitBranch,
-  CircleDot,
-  BookOpenText,
-];
+const chapterIcons = {
+  "sql-to-sqlalchemy": Braces,
+  "engine-and-pool": Database,
+  "transactions-and-session": Layers3,
+  "when-sql-executes": TimerReset,
+  "declarative-mapping": Boxes,
+  "alembic-migrations": History,
+  "select-join-crud": GitBranch,
+  "mvcc-isolation-and-locks": LockKeyhole,
+  "relationships-and-n-plus-one": CircleDot,
+  "address-book-practice": BookOpenText,
+};
 
 interface SidebarProps {
   chapters: CourseChapter[];
   activeChapterId: number;
-  completedChapterIds: number[];
+  completedChapterSlugs: string[];
   open: boolean;
   onClose: () => void;
 }
@@ -37,7 +41,7 @@ interface SidebarProps {
 export function Sidebar({
   chapters,
   activeChapterId,
-  completedChapterIds,
+  completedChapterSlugs,
   open,
   onClose,
 }: SidebarProps) {
@@ -65,10 +69,11 @@ export function Sidebar({
           </button>
         </div>
         <div className="chapter-nav">
-          {chapters.map((chapter, index) => {
-            const Icon = chapterIcons[index];
+          {chapters.map((chapter) => {
+            const Icon =
+              chapterIcons[chapter.slug as keyof typeof chapterIcons] ?? BookOpenText;
             const active = chapter.id === activeChapterId;
-            const completed = completedChapterIds.includes(chapter.id);
+            const completed = completedChapterSlugs.includes(chapter.slug);
             return (
               <Link
                 href={`/chapter/${chapter.slug}`}
@@ -98,4 +103,3 @@ export function Sidebar({
     </>
   );
 }
-

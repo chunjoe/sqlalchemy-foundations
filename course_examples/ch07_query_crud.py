@@ -51,4 +51,3 @@ def run() -> list[tuple[str, int]]:
 
 if __name__ == "__main__":
     run()
-

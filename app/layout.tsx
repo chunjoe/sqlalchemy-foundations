@@ -18,19 +18,19 @@ export const metadata: Metadata = {
     template: "%s｜SQLAlchemy 煉金術課堂",
   },
   description:
-    "為熟悉 SQL、剛開始學 ORM 的開發者設計的 SQLAlchemy 2.0 繁體中文互動課程。",
+    "從交易、ORM Model 與 Alembic Migration，一路學到 MVCC、隔離層級與 row lock 的 SQLAlchemy 2.x 繁體中文互動課程。",
   openGraph: {
     title: "SQLAlchemy 煉金術課堂",
     description:
-      "從你熟悉的 SQL 出發，掌握 SQLAlchemy Core、ORM 與 SQL 真正執行的時機。",
+      "從你熟悉的 SQL 出發，掌握交易、ORM Model、Alembic Migration、MVCC 與 row lock。",
     locale: "zh_TW",
     type: "website",
     images: [
       {
-        url: "/og.png",
-        width: 1731,
-        height: 909,
-        alt: "SQLAlchemy 煉金術課堂：SQL、Core 與 ORM",
+        url: "/og-course-v2.png",
+        width: 1729,
+        height: 910,
+        alt: "SQLAlchemy 煉金術課堂：交易、Migration 與 MVCC",
       },
     ],
   },
@@ -38,8 +38,8 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "SQLAlchemy 煉金術課堂",
     description:
-      "從你熟悉的 SQL 出發，掌握 SQLAlchemy Core、ORM 與 SQL 真正執行的時機。",
-    images: ["/og.png"],
+      "從你熟悉的 SQL 出發，掌握交易、ORM Model、Alembic Migration、MVCC 與 row lock。",
+    images: ["/og-course-v2.png"],
   },
   icons: {
     icon: "/favicon.svg",

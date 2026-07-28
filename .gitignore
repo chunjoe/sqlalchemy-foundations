@@ -47,3 +47,5 @@ next-env.d.ts
 /.venv/
 __pycache__/
 *.py[cod]
+*.egg-info/
+/course_examples/migration_demo/*.db

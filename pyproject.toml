@@ -1,12 +1,20 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "sqlalchemy-alchemy-classroom-examples"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
+  "Alembic==1.18.5",
   "SQLAlchemy==2.0.51",
 ]
 
 [project.optional-dependencies]
+postgres = [
+  "psycopg[binary]>=3.2,<4",
+]
 test = [
   "pytest>=8.0",
 ]
@@ -14,4 +22,9 @@ test = [
 [tool.pytest.ini_options]
 testpaths = ["course_examples"]
 addopts = "-q"
+markers = [
+  "postgres: requires COURSE_POSTGRES_URL and a running PostgreSQL database",
+]
 
+[tool.setuptools.packages.find]
+include = ["course_examples*"]

@@ -45,3 +45,32 @@ test("renders the execution-timing chapter at its route", async () => {
   assert.match(html, /commit/);
 });
 
+test("renders transaction execution methods with concrete result shapes", async () => {
+  const response = await render("/chapter/transactions-and-session");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /Connection\.execute/);
+  assert.match(html, /Session\.execute/);
+  assert.match(html, /Session\.scalars/);
+  assert.match(html, /SAVEPOINT/);
+});
+
+test("renders the Alembic migration chapter", async () => {
+  const response = await render("/chapter/alembic-migrations");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /Alembic/);
+  assert.match(html, /upgrade/);
+  assert.match(html, /downgrade/);
+  assert.match(html, /autogenerate/);
+});
+
+test("renders the PostgreSQL concurrency chapter", async () => {
+  const response = await render("/chapter/mvcc-isolation-and-locks");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /MVCC/);
+  assert.match(html, /READ COMMITTED/);
+  assert.match(html, /REPEATABLE READ/);
+  assert.match(html, /FOR UPDATE/);
+});
