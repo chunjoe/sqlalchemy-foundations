@@ -6,6 +6,7 @@ import {
   Braces,
   Check,
   CircleDot,
+  FileCode2,
   Database,
   GitBranch,
   History,
@@ -20,6 +21,7 @@ import type { CourseChapter } from "./types";
 const chapterIcons = {
   "sql-to-sqlalchemy": Braces,
   "engine-and-pool": Database,
+  "textual-sql-crud": FileCode2,
   "transactions-and-session": Layers3,
   "when-sql-executes": TimerReset,
   "declarative-mapping": Boxes,
@@ -27,7 +29,6 @@ const chapterIcons = {
   "select-join-crud": GitBranch,
   "mvcc-isolation-and-locks": LockKeyhole,
   "relationships-and-n-plus-one": CircleDot,
-  "address-book-practice": BookOpenText,
 };
 
 interface SidebarProps {
@@ -96,7 +97,7 @@ export function Sidebar({
           <BookOpenText aria-hidden="true" />
           <div>
             <strong>學習方法</strong>
-            <p>先預測 SQL，再打開右側觀察窗驗證。</p>
+            <p>善用右側本章目錄，隨時跳到想複習的段落。</p>
           </div>
         </div>
       </nav>

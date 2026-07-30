@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { CourseApp } from "./course/CourseApp";
 
 export default function Home() {
-  redirect("/chapter/sql-to-sqlalchemy");
+  return <CourseApp initialSlug="sql-to-sqlalchemy" />;
 }

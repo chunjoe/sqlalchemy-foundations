@@ -1,19 +1,35 @@
 import chapter01Python from "../../course_examples/ch01_sql_to_sqlalchemy.py?raw";
 import chapter02Python from "../../course_examples/ch02_engine.py?raw";
-import chapter03Python from "../../course_examples/ch03_transactions.py?raw";
-import chapter04Python from "../../course_examples/ch04_execution_timing.py?raw";
-import chapter05Python from "../../course_examples/ch05_mapping.py?raw";
-import chapter06Python from "../../course_examples/ch06_migrations.py?raw";
-import chapter07Python from "../../course_examples/ch07_query_crud.py?raw";
-import chapter08Python from "../../course_examples/ch08_mvcc_locks.py?raw";
-import chapter09Python from "../../course_examples/ch09_relationships.py?raw";
-import chapter10Python from "../../course_examples/ch10_address_book.py?raw";
+import chapter03Python from "../../course_examples/ch03_text_crud.py?raw";
+import chapter04Python from "../../course_examples/ch04_transactions.py?raw";
+import chapter05Python from "../../course_examples/ch05_execution_timing.py?raw";
+import chapter06Python from "../../course_examples/ch06_mapping.py?raw";
+import chapter07Python from "../../course_examples/ch07_migrations.py?raw";
+import chapter08Python from "../../course_examples/ch08_query_crud.py?raw";
+import chapter10Python from "../../course_examples/ch10_relationships.py?raw";
 import type { CourseChapter } from "./types";
 
 const unifiedTutorial = {
   label: "SQLAlchemy Unified Tutorial",
   href: "https://docs.sqlalchemy.org/en/20/tutorial/index.html",
 };
+
+const queryPerspectiveDefinitions = [
+  {
+    term: "原生 SQL",
+    description: "直接手寫 SQL 字串。",
+  },
+  {
+    term: "Core",
+    description:
+      "直接操作資料表物件 user_table、欄位與 SQL expression，查詢結果通常是 Row。",
+  },
+  {
+    term: "ORM",
+    description:
+      "用 Python 類別 User 代表資料表，查詢結果直接得到 User 物件。",
+  },
+];
 
 export const courseChapters: CourseChapter[] = [
   {
@@ -23,6 +39,8 @@ export const courseChapters: CourseChapter[] = [
     title: "從你熟悉的 SQL 開始",
     subtitle:
       "SQLAlchemy 不會取代 SQL 思維。它把連線、交易、語句組合與物件狀態整理成一套可預測的 Python API。",
+    overviewNote:
+      "本資料適合已具備 SQL 基礎的讀者；內容會直接從 SQL 思維銜接 SQLAlchemy，不會另外詳解基礎 SQL 語法。",
     objectives: [
       "分清楚 SQLAlchemy Core 與 ORM 的責任",
       "理解 Dialect、DBAPI 與資料庫之間的關係",
@@ -32,7 +50,8 @@ export const courseChapters: CourseChapter[] = [
       {
         type: "flow",
         title: "先建立正確的心智模型",
-        intro: "由上往下看，每一層都保留了下一層的能力，而 ORM 並沒有把 SQL 藏起來。",
+        intro:
+          "由上往下看，上層建立在下層之上，必要時仍可向下使用；ORM 並沒有把 SQL 藏起來。",
         steps: [
           {
             title: "你的 Python 程式",
@@ -70,41 +89,93 @@ export const courseChapters: CourseChapter[] = [
           "Mapped class／instance 對應資料表結構與某一列資料。",
           "Session 不只是連線包裝；它還有 identity map 與 Unit of Work。",
         ],
+        supplement: {
+          title: "「上層保留下層能力」是什麼意思？",
+          body: "使用較高階的 ORM 時，仍然可以使用 Core、SQL，甚至必要時接觸底層連線；ORM 沒有把這些能力封死。點擊右方圖片可看範例程式碼。",
+          code: {
+            language: "python",
+            label: "ORM、Core 與 SQL 可以並用",
+            code: String.raw`# ORM：取得 User 物件
+users = session.scalars(select(User)).all()
+
+# Session 也能執行 Core expression
+rows = session.execute(
+    select(user_table.c.name)
+).all()
+
+# 必要時可以直接執行 SQL
+rows = session.execute(
+    text("SELECT name FROM user_account")
+).all()
+
+# 也可以不使用 ORM，直接使用 Core
+with engine.connect() as connection:
+    rows = connection.execute(
+        select(user_table)
+    ).all()`,
+            caption:
+              "這不是類別繼承，而是分層與組合：同一個應用程式可以依需求在 ORM、Core 與手寫 SQL 之間切換。",
+          },
+          definitions: queryPerspectiveDefinitions,
+        },
+        image: {
+          src: "/course/ch01-core-orm-layers.png",
+          alt: "SQLAlchemy 從 Python 程式、ORM、Core、Dialect 與 DBAPI 到資料庫的分層關係與 ORM 查詢執行順序",
+          caption:
+            "箭頭表示一次查詢往下執行的順序；「保留下層能力」表示沒有封死底層入口，不是繼承或複製全部 API。",
+          width: 1672,
+          height: 941,
+          layout: "landscape",
+        },
       },
       {
         type: "code",
         title: "同一個查詢，三種視角",
-        intro: "先讀你熟悉的 SQL，再觀察 Core 與 ORM 只是換了一種組合語句的方式。",
+        intro:
+          "前三個分頁只保留查詢的核心差異，方便逐行比較；「完整範例」則補上建表、測試資料與執行環境。",
         initialTab: "sql",
+        definitions: queryPerspectiveDefinitions,
         tabs: [
           {
             id: "sql",
             label: "SQL",
-            language: "sql",
-            code: String.raw`SELECT id, name, fullname
-FROM user_account
-WHERE name = :name;`,
-            caption: "傳統 SQL：直接描述要取回哪些列與欄位。",
+            language: "python",
+            code: String.raw`rows = session.execute(
+    text("""
+        SELECT id, name, fullname
+        FROM user_account
+        WHERE name = :name
+    """),
+    {"name": "sandy"},
+).all()`,
+            caption: "傳統 SQL：用 text() 包裝手寫 SQL，再交給 Session.execute() 執行。",
           },
           {
             id: "core",
             label: "Core",
             language: "python",
-            code: String.raw`statement = (
+            code: String.raw`rows = session.execute(
     select(user_table)
     .where(user_table.c.name == "sandy")
-)
-
-with engine.connect() as connection:
-    rows = connection.execute(statement).all()`,
-            caption: "Core：建立語句，再交給 Connection.execute() 執行。",
+).all()`,
+            caption: "Core：用 Table 與 Column 組合查詢，結果是欄位型 Row。",
           },
           {
             id: "orm",
             label: "ORM",
             language: "python",
+            code: String.raw`users = session.scalars(
+    select(User)
+    .where(User.name == "sandy")
+).all()`,
+            caption: "ORM：用 mapped class 組合查詢，直接取得 User 物件。",
+          },
+          {
+            id: "full",
+            label: "完整範例",
+            language: "python",
             code: chapter01Python,
-            caption: "這份程式碼就是網站測試時實際執行的範例。",
+            caption: "建立 SQLite 資料庫後依序執行三種查法，並驗證結果完全相同。",
           },
         ],
       },
@@ -435,6 +506,407 @@ engine = create_engine(
   },
   {
     id: 3,
+    slug: "textual-sql-crud",
+    shortTitle: "傳統 SQL CRUD",
+    title: "用 connection.execute(text(...)) 手寫 CRUD",
+    subtitle:
+      "當既有 SQL、資料庫專屬語法或除錯需求適合直接寫 SQL 時，text() 讓你保留 SQL 的原貌，同時使用 SQLAlchemy 的連線、交易與參數綁定。",
+    objectives: [
+      "使用 connection.execute(text(...)) 執行傳統 SQL",
+      "以綁定參數安全完成 Create、Read、Update、Delete",
+      "讀懂 Result、Row、mappings、scalars 與 rowcount",
+    ],
+    blocks: [
+      {
+        type: "flow",
+        title: "一條手寫 SQL 的執行路徑",
+        intro: "text() 負責把字串包成 SQLAlchemy statement；execute() 才會真正把 SQL 與參數送到資料庫。",
+        steps: [
+          {
+            title: "撰寫 SQL",
+            detail: "SQL 保留原本的 SELECT、INSERT、UPDATE、DELETE 語法。",
+            code: 'sql = "SELECT * FROM user_account WHERE name = :name"',
+            tone: "neutral",
+          },
+          {
+            title: "包成 TextClause",
+            detail: "text() 讓 SQLAlchemy 辨認 statement 與 :name 綁定參數。",
+            code: "statement = text(sql)",
+            tone: "core",
+          },
+          {
+            title: "交給 Connection",
+            detail: "execute() 在目前交易中送出 SQL；參數另外傳入，不拼接到字串。",
+            code: 'connection.execute(statement, {"name": "sandy"})',
+            tone: "orm",
+          },
+          {
+            title: "整理 Result",
+            detail: "依用途使用 mappings()、scalars()、all() 或 rowcount。",
+            code: "result.mappings().all()",
+            tone: "commit",
+          },
+        ],
+      },
+      {
+        type: "code",
+        title: "先從 SELECT 1 開始",
+        intro: "這是最小的傳統 SQL 範例：取得 Connection、執行 TextClause，再從 Result 取出唯一值。",
+        initialTab: "python",
+        tabs: [
+          {
+            id: "sql",
+            label: "SQL",
+            language: "sql",
+            code: "SELECT 1;",
+            caption: "資料庫只回傳一列、一欄，常用來確認連線與查詢路徑可用。",
+          },
+          {
+            id: "python",
+            label: "Python",
+            language: "python",
+            code: String.raw`from sqlalchemy import create_engine, text
+
+engine = create_engine("sqlite+pysqlite:///:memory:")
+
+with engine.connect() as connection:
+    result = connection.execute(text("SELECT 1"))
+    value = result.scalar_one()
+
+assert value == 1`,
+            caption: "text() 建立 statement，execute() 執行，scalar_one() 要求結果恰好是一個值。",
+          },
+          {
+            id: "roles",
+            label: "每一段的角色",
+            language: "text",
+            code: String.raw`text("SELECT 1")
+└─ 建立 TextClause；尚未連線或執行
+
+connection.execute(...)
+└─ 在目前 Connection／Transaction 執行，回傳 Result
+
+result.scalar_one()
+└─ 不再送 SQL；從既有 Result 取出唯一的第一欄`,
+            caption: "先分清楚建立、執行與取值，後面的 CRUD 都沿用同一個流程。",
+          },
+        ],
+      },
+      {
+        type: "concept",
+        title: "什麼時候適合直接寫傳統 SQL？",
+        paragraphs: [
+          "text() 適合已有一段經過驗證的 SQL、需要使用特定資料庫語法、執行維運查詢，或正把舊系統逐步移入 SQLAlchemy 的情境。你仍可使用 Engine、Connection、連線池與交易，不必直接操作底層 DBAPI cursor。",
+          "代價是 SQLAlchemy 無法像 Expression Language 那樣替你組合欄位、推導 JOIN 或跨資料庫調整語法。text() 裡的 SQL 主要由你與目標資料庫負責，因此應搭配測試並清楚標示支援的 dialect。",
+        ],
+        bullets: [
+          "適合：既有 SQL、報表查詢、CTE／window function、資料庫專屬功能。",
+          "適合：逐步遷移舊程式，先保留 SQL，再整理交易與參數處理。",
+          "不一定適合：需要大量動態條件、跨 dialect 或 ORM identity map 的查詢。",
+          "text() 不代表自動 commit；DML 仍必須放在明確交易中。",
+        ],
+      },
+      {
+        type: "code",
+        title: "用傳統 SQL 完成完整 CRUD",
+        intro: "C 是 INSERT、R 是 SELECT、U 是 UPDATE、D 是 DELETE。每個分頁都顯示完整的 engine.begin() 交易邊界；所有外部值都以 :name 形式綁定，不使用 f-string 拼 SQL。",
+        initialTab: "create",
+        tabs: [
+          {
+            id: "create",
+            label: "Create",
+            language: "python",
+            code: String.raw`from sqlalchemy import create_engine, text
+
+engine = create_engine("sqlite+pysqlite:///course.db")
+
+with engine.begin() as connection:
+    statement = text("""
+        INSERT INTO user_account (name, fullname)
+        VALUES (:name, :fullname)
+    """)
+    result = connection.execute(
+        statement,
+        [
+            {"name": "sandy", "fullname": "Sandy Cheeks"},
+            {"name": "patrick", "fullname": "Patrick Star"},
+        ],
+    )
+
+print(result.rowcount)  # 2`,
+            caption: "傳入多個參數字典時，DBAPI 會以 executemany 方式執行；正常離開 begin 區塊後自動 COMMIT。",
+          },
+          {
+            id: "read",
+            label: "Read",
+            language: "python",
+            code: String.raw`from sqlalchemy import create_engine, text
+
+engine = create_engine("sqlite+pysqlite:///course.db")
+
+with engine.begin() as connection:
+    result = connection.execute(
+        text("""
+            SELECT *
+            FROM user_account
+            WHERE name = :name
+        """),
+        {"name": "sandy"},
+    )
+    rows = result.mappings().all()
+
+print(rows[0]["fullname"])  # Sandy Cheeks`,
+            caption: "mappings() 把每列呈現為可用欄位名稱讀取的 RowMapping；Result 在 Connection 關閉前讀完。",
+          },
+          {
+            id: "update",
+            label: "Update",
+            language: "python",
+            code: String.raw`from sqlalchemy import create_engine, text
+
+engine = create_engine("sqlite+pysqlite:///course.db")
+
+with engine.begin() as connection:
+    result = connection.execute(
+        text("""
+            UPDATE user_account
+            SET fullname = :fullname
+            WHERE name = :name
+        """),
+        {"name": "sandy", "fullname": "Sandy Squirrel"},
+    )
+
+print(result.rowcount)  # 1`,
+            caption: "正常離開 begin 區塊後 UPDATE 自動 COMMIT；發生例外則整個交易自動 ROLLBACK。",
+          },
+          {
+            id: "delete",
+            label: "Delete",
+            language: "python",
+            code: String.raw`from sqlalchemy import create_engine, text
+
+engine = create_engine("sqlite+pysqlite:///course.db")
+
+with engine.begin() as connection:
+    result = connection.execute(
+        text("""
+            DELETE FROM user_account
+            WHERE name = :name
+        """),
+        {"name": "patrick"},
+    )
+
+print(result.rowcount)  # 1`,
+            caption: "DELETE 同樣在明確交易中執行，rowcount 可用來確認實際刪除列數。",
+          },
+          {
+            id: "full",
+            label: "完整可執行範例",
+            language: "python",
+            code: chapter03Python,
+            caption: "範例用 SQLite 實際執行建表、CRUD、COMMIT，並從新 Connection 驗證結果。",
+          },
+        ],
+      },
+      {
+        type: "matrix",
+        title: "Result 取值方式速查",
+        intro: "execute() 一律先回傳 Result；再依 SELECT 的結果形狀選擇取值方法。",
+        rows: [
+          {
+            action: "result.all()",
+            sql: "不額外送 SQL",
+            transaction: "沿用原交易",
+            note: "保留每列完整 Row；可用位置或欄位名稱讀取",
+            status: "none",
+          },
+          {
+            action: "result.mappings().all()",
+            sql: "不額外送 SQL",
+            transaction: "沿用原交易",
+            note: "每列是 RowMapping，適合轉成 dict 或 API 資料",
+            status: "none",
+          },
+          {
+            action: "connection.scalars(text(...))",
+            sql: "立即送出",
+            transaction: "Connection 交易",
+            note: "只保留每列第一欄；適合單欄 SELECT",
+            status: "sent",
+          },
+          {
+            action: "result.rowcount",
+            sql: "不額外送 SQL",
+            transaction: "沿用原交易",
+            note: "常用於 UPDATE／DELETE；SELECT 的 rowcount 不一定可靠",
+            status: "none",
+          },
+        ],
+      },
+      {
+        type: "concept",
+        title: "值用綁定參數，不能直接拼進 SQL",
+        paragraphs: [
+          "把使用者輸入直接放進 f-string、字串加法或 format()，會讓引號與 SQL 語法混在一起，造成 SQL injection 風險。text() 使用 :name 作為跨 dialect 的命名參數，再把實際值以第二個參數傳給 execute()；Dialect 會轉成 DBAPI driver 所需的參數格式。",
+          "綁定參數只能代表資料值，不能拿來替換 table name、column name、ASC／DESC 等 SQL 結構。若這些結構必須動態變化，應使用白名單選擇已知片段，或改用 SQLAlchemy Expression Language 組合。",
+        ],
+        bullets: [
+          '正確：text("WHERE name = :name"), {"name": user_input}',
+          '錯誤：text(f"WHERE name = \'{user_input}\'")',
+          "多筆 INSERT：傳入 list[dict]，每個 dict 必須提供相同參數鍵。",
+          "不要在 log、錯誤訊息或監控資料中洩漏密碼等敏感參數。",
+        ],
+      },
+      {
+        type: "callout",
+        title: "CRUD 請放進明確交易",
+        body: "使用 with engine.begin() as connection：正常離開自動 COMMIT，途中任何一步拋出例外則自動 ROLLBACK。若只用 engine.connect() 執行 INSERT／UPDATE／DELETE 卻沒有 commit，離開區塊時變更通常會被 rollback。",
+        tone: "warning",
+      },
+      {
+        type: "review-questions",
+        title: "本章完成後，你應該能回答",
+        intro: "先在心裡回答，再展開卡片核對。三題可以各自展開，答案預設不會顯示。",
+        items: [
+          {
+            id: "text-vs-execute",
+            question: "text() 與 connection.execute() 各自負責什麼？",
+            summary: "text() 建立 TextClause；execute() 才在目前 Connection 與交易中執行它。",
+            paragraphs: [
+              "text(\"SELECT 1\") 只把 SQL 字串包裝成 SQLAlchemy 可執行的 TextClause，讓 SQLAlchemy 辨認綁定參數與 statement。這一步本身不會 checkout connection，也不會向資料庫送出 SQL。",
+              "connection.execute(statement, parameters) 才把 statement 編譯成目標 DBAPI 接受的形式，在目前交易中送出，並回傳 Result。SELECT 可繼續取 Row；INSERT、UPDATE、DELETE 則常檢查 rowcount。",
+            ],
+            code: {
+              language: "python",
+              label: "建立與執行是兩步",
+              code: String.raw`statement = text(
+    "SELECT * FROM user_account WHERE name = :name"
+)
+# 到這裡仍沒有 SQL
+
+result = connection.execute(statement, {"name": "sandy"})
+rows = result.mappings().all()`,
+            },
+            reference: {
+              label: "SQLAlchemy text()",
+              href: "https://docs.sqlalchemy.org/en/20/core/sqlelement.html#sqlalchemy.sql.expression.text",
+            },
+          },
+          {
+            id: "text-bound-parameters",
+            question: "為什麼值要用 :name 綁定，而不能用 f-string 拼接？",
+            summary: "綁定參數讓 SQL 結構與資料值分離，可避免 SQL injection 並交由 driver 正確處理型別與跳脫。",
+            paragraphs: [
+              "若把 user_input 直接插入 SQL，輸入中的引號或 SQL 片段可能改變原查詢結構。命名參數 :name 會由 SQLAlchemy Dialect 轉成 driver 接受的 placeholder，實際值則透過 DBAPI 參數機制另外傳送。",
+              "參數綁定適用於資料值，不適用於資料表名或排序方向。動態 identifier 必須從預先允許的名稱中選擇，或使用 Table、Column 等 expression object 安全組合。",
+            ],
+            code: {
+              language: "python",
+              label: "SQL 與值分開傳入",
+              code: String.raw`statement = text(
+    "UPDATE user_account "
+    "SET fullname = :fullname "
+    "WHERE name = :name"
+)
+connection.execute(
+    statement,
+    {"fullname": new_fullname, "name": username},
+)`,
+            },
+            reference: {
+              label: "Sending Parameters",
+              href: "https://docs.sqlalchemy.org/en/20/tutorial/dbapi_transactions.html#sending-parameters",
+            },
+          },
+          {
+            id: "text-result-shapes-transactions",
+            question: "如何選擇 mappings()、scalars() 與 rowcount，DML 又如何確保提交？",
+            summary: "多欄資料用 mappings、單欄資料用 scalars、DML 影響列數看 rowcount；DML 放在 engine.begin() 交易中。",
+            paragraphs: [
+              "SELECT 多欄且希望依欄位名稱取值時，用 result.mappings()；只需要第一欄時，可用 connection.scalars(statement)。UPDATE 與 DELETE 通常不回傳資料列，可用 CursorResult.rowcount 檢查影響列數，但 SELECT 的 rowcount 可能依 driver 而異。",
+              "engine.begin() 同時管理 Connection 與 Transaction：正常離開 commit，例外離開 rollback。這讓一組 CRUD 工作不會只成功一半；提交後再用新 Connection 查詢，也能驗證資料不是只存在原交易中。",
+            ],
+            code: {
+              language: "python",
+              label: "Result 與交易",
+              code: String.raw`with engine.begin() as connection:
+    changed = connection.execute(
+        text("DELETE FROM user_account WHERE name = :name"),
+        {"name": "patrick"},
+    ).rowcount
+# 正常離開已 COMMIT
+
+with engine.connect() as connection:
+    names = connection.scalars(
+        text("SELECT name FROM user_account ORDER BY id")
+    ).all()`,
+            },
+            reference: {
+              label: "Working with Transactions and the DBAPI",
+              href: "https://docs.sqlalchemy.org/en/20/tutorial/dbapi_transactions.html",
+            },
+          },
+        ],
+      },
+    ],
+    quiz: {
+      question: "哪一種方式能安全地把使用者輸入傳入傳統 SQL？",
+      options: [
+        {
+          id: "a",
+          label: 'connection.execute(text("... WHERE name = :name"), {"name": value})',
+        },
+        { id: "b", label: 'connection.execute(text(f"... WHERE name = \'{value}\'"))' },
+        { id: "c", label: 'connection.execute("... WHERE name = " + value)' },
+      ],
+      correctOption: "a",
+      explanation:
+        "SQL 結構與資料值應分開傳入；:name 是綁定參數，Dialect 與 DBAPI 會負責正確傳送實際值。",
+    },
+    references: [
+      {
+        label: "Using Textual SQL",
+        href: "https://docs.sqlalchemy.org/en/20/tutorial/dbapi_transactions.html#using-textual-sql",
+      },
+      {
+        label: "SQLAlchemy text()",
+        href: "https://docs.sqlalchemy.org/en/20/core/sqlelement.html#sqlalchemy.sql.expression.text",
+      },
+    ],
+    sqlLog: [
+      { kind: "transaction", text: "BEGIN (implicit)" },
+      {
+        kind: "sql",
+        text: "INSERT INTO user_account (name, fullname) VALUES (?, ?)",
+      },
+      {
+        kind: "parameter",
+        text: "[parameters] [('sandy', 'Sandy Cheeks'), ('patrick', 'Patrick Star')]",
+      },
+      {
+        kind: "sql",
+        text: "SELECT * FROM user_account WHERE name = ?",
+      },
+      { kind: "parameter", text: "[parameters] ('sandy',)" },
+      {
+        kind: "sql",
+        text: "UPDATE user_account SET fullname = ? WHERE name = ?",
+      },
+      {
+        kind: "parameter",
+        text: "[parameters] ('Sandy Squirrel', 'sandy')",
+      },
+      {
+        kind: "sql",
+        text: "DELETE FROM user_account WHERE name = ?",
+      },
+      { kind: "parameter", text: "[parameters] ('patrick',)" },
+      { kind: "transaction", text: "COMMIT" },
+      { kind: "success", text: "-- remaining names: ['sandy']" },
+    ],
+  },
+  {
+    id: 4,
     slug: "transactions-and-session",
     shortTitle: "交易、Session 與執行",
     title: "選對執行入口，也要看見交易邊界",
@@ -540,7 +1012,7 @@ Session.scalars(select(User))
             id: "full",
             label: "完整可執行範例",
             language: "python",
-            code: chapter03Python,
+            code: chapter04Python,
             caption: "完整範例也驗證 rollback、failed flush recovery 與 SAVEPOINT。",
           },
         ],
@@ -581,8 +1053,24 @@ Session.scalars(select(User))
         ],
       },
       {
+        type: "concept",
+        title: "先認識 flush：送出 SQL，但還沒有提交",
+        paragraphs: [
+          "session.add() 只把新物件交給 Session 追蹤，通常還沒有執行 INSERT。session.flush() 會把 Session 累積的新增、修改與刪除轉成 INSERT、UPDATE、DELETE，立即送到目前的資料庫交易中。",
+          "flush 不等於 commit：交易仍然開著，所以剛送出的變更仍可 rollback。commit() 才會提交交易，而且在提交前會自動完成必要的 flush；許多 ORM 查詢前也可能觸發 autoflush。",
+          "下面刻意手動呼叫 flush()，是要讓 UNIQUE 等資料庫限制立刻被檢查，以便在同一段程式裡示範 IntegrityError。若 flush 失敗，除了底層交易已回復，還要呼叫 session.rollback() 重設 Session 的失敗狀態，之後才能繼續使用它。",
+        ],
+        bullets: [
+          "add()：Session 開始追蹤物件，通常尚未送出 SQL。",
+          "flush()：在目前交易送出 DML；可取得資料庫產生的 id，也可能在此收到 constraint error。",
+          "commit()：先完成必要的 flush，再永久提交交易。",
+          "rollback()：取消目前交易，並讓 flush 失敗後的 Session 回到可用狀態。",
+        ],
+      },
+      {
         type: "code",
         title: "成功就提交，失敗就回復",
+        intro: "ORM 分頁手動 flush，讓重複 email 的 UNIQUE constraint 在 try 區塊內立刻被資料庫檢查；這一步仍未 commit。",
         initialTab: "orm",
         tabs: [
           {
@@ -615,13 +1103,13 @@ except RuntimeError:
             code: String.raw`with Session(engine) as session:
     session.add(User(email="duplicate@example.com"))
     try:
-        session.flush()
+        session.flush()  # 送出 INSERT、觸發限制檢查；仍未 COMMIT
     except IntegrityError:
         session.rollback()  # 要重用同一 Session，必須先回復
 
     users = session.scalars(select(User)).all()
 # 沒有 rollback 就繼續查詢，會得到 PendingRollbackError`,
-            caption: "底層交易即使已因 flush 失敗而中止，Session 仍需要顯式 rollback 重設狀態。",
+            caption: "flush 讓錯誤現在發生；底層交易即使已中止，Session 仍需要顯式 rollback 重設狀態。",
           },
           {
             id: "savepoint",
@@ -759,7 +1247,7 @@ def handle_command() -> None:
     ],
   },
   {
-    id: 4,
+    id: 5,
     slug: "when-sql-executes",
     shortTitle: "CRUD 何時真的執行",
     title: "SQL 到底什麼時候真的執行？",
@@ -895,8 +1383,8 @@ with engine.begin() as connection:
             id: "orm",
             label: "ORM",
             language: "python",
-            code: chapter04Python,
-            caption: "網站右側 SQL 觀察窗對應這份可執行範例。",
+            code: chapter05Python,
+            caption: "這份可執行範例會逐行收集並驗證真正送出的 SQL。",
           },
         ],
       },
@@ -919,6 +1407,68 @@ with engine.begin() as connection:
           "commit()：無論 autoflush 是否關閉，都會先做必要的 flush。",
           "relationship lazy load 或 expired attribute：單純讀屬性也可能 SELECT。",
         ],
+      },
+      {
+        type: "concept",
+        title: "同一個物件，何時重新讀取資料庫？",
+        paragraphs: [
+          "Session 的 identity map 會保留已載入的 ORM instance，因此再次查到相同 primary key 時，通常仍取得同一個 Python 物件。若資料庫內容可能已改變，可以選擇把屬性標成過期，或立即把目前可見的資料重新載入。",
+          "expire() 與 refresh() 都不會建立新的 instance；它們更新的是 identity map 中既有物件的屬性。差別在 SQL 發生的時點：expire() 延遲到下一次屬性存取，refresh() 則在呼叫時立即 SELECT。",
+        ],
+        bullets: [
+          "session.expire(user, [\"name\"])：只讓指定屬性過期；現在沒有 SQL。",
+          "session.refresh(user, [\"name\"])：立即重新讀取指定屬性。",
+          "session.expire_all()：讓 Session 中所有 persistent objects 延遲重新載入。",
+          "populate_existing=True：用一個查詢刷新所有符合條件的既有 instances。",
+          "commit() 預設會自動 expire 所有 instances；可用 expire_on_commit=False 改變這項行為。",
+        ],
+      },
+      {
+        type: "matrix",
+        title: "重新載入方式速查",
+        intro: "先決定要立即取得新值，還是只在之後真的用到時才重新查詢。",
+        rows: [
+          {
+            action: "session.expire(obj, attrs)",
+            sql: "呼叫時沒有；存取時可能 SELECT",
+            transaction: "存取時可能啟動或沿用交易",
+            note: "延遲重新載入單一物件或指定屬性",
+            status: "maybe",
+          },
+          {
+            action: "session.refresh(obj, attrs)",
+            sql: "立即 SELECT",
+            transaction: "立即啟動或沿用交易",
+            note: "現在就需要資料庫目前可見的值",
+            status: "sent",
+          },
+          {
+            action: "session.expire_all()",
+            sql: "呼叫時沒有；之後視存取而定",
+            transaction: "存取時可能啟動或沿用交易",
+            note: "讓 Session 內所有 persistent objects 過期",
+            status: "maybe",
+          },
+          {
+            action: "populate_existing=True",
+            sql: "執行查詢時 SELECT",
+            transaction: "查詢所在的 Session 交易",
+            note: "以查詢條件批次刷新 identity map 中的物件",
+            status: "sent",
+          },
+        ],
+      },
+      {
+        type: "callout",
+        title: "先處理尚未 flush 的修改",
+        body: "expire() 與 refresh() 會捨棄被重新載入屬性尚未 flush 的值。若那些修改需要保留，先呼叫 flush()；否則重新載入後，Python 中的草稿值會被資料庫值覆蓋。",
+        tone: "warning",
+      },
+      {
+        type: "callout",
+        title: "重新查詢不能突破交易 snapshot",
+        body: "refresh() 確實會送出 SELECT，但它只能取得目前交易在隔離層級下看得見的版本。例如 REPEATABLE READ 可能仍讀到原本的 snapshot；要看見另一個交易的新版本，可能必須先結束目前交易。",
+        tone: "info",
       },
       {
         type: "review-questions",
@@ -970,22 +1520,23 @@ users = session.scalars(select(User)).all()
           },
           {
             id: "attribute-read-may-query",
-            question: "為什麼讀取一個 ORM 屬性也可能發出 SELECT？",
-            summary: "未載入的 relationship 與 expired attribute 會按需載入；Session.get() 只有在 identity map 可直接滿足時才不查詢。",
+            question: "讀取 ORM 屬性為何可能 SELECT？expire() 與 refresh() 又有何差異？",
+            summary: "未載入的 relationship 與 expired attribute 會按需載入；expire() 延遲查詢，refresh() 則立即重新讀取。",
             paragraphs: [
               "relationship 預設常採 lazy loading。第一次讀取尚未載入的 user.addresses 時，Session 需要另外 SELECT 關聯列。另一方面，commit 預設會 expire instance；之後讀取 user.name，可能啟動新交易並 SELECT 最新資料。",
-              "Session 的 identity map 會以 primary key 維持物件身分。Session.get(User, id) 若找到未過期的 instance，能直接回傳同一個 Python 物件；若不存在或已過期，仍需查資料庫。因此「只是讀取」不能一律推論為「沒有 SQL」。",
+              "session.expire(user, [\"name\"]) 只先把 name 標成過期，直到讀取時才 SELECT；session.refresh(user, [\"name\"]) 則立即 SELECT。兩者都更新 identity map 中的同一個 instance，而不是建立新物件。要一次處理多個物件，可選擇 expire_all() 或帶 populate_existing=True 的查詢。",
+              "Session.get(User, id) 若找到未過期的 instance，能直接回傳同一個 Python 物件；若不存在或已過期，仍需查資料庫。expire()／refresh() 也會捨棄被重新載入屬性尚未 flush 的修改，而且查詢結果仍受目前交易 snapshot 限制。",
             ],
             code: {
               language: "python",
-              label: "隱含查詢的兩個入口",
-              code: String.raw`session.commit()
-print(user.name)       # expired attribute：可能 SELECT
+              label: "延遲與立即重新載入",
+              code: String.raw`session.expire(user, ["name"])  # 目前沒有 SQL
+print(user.name)                       # 現在才 SELECT
 
-print(user.addresses)  # 未 eager load 的 relationship：可能 SELECT
+session.refresh(user, ["name"])       # 立即 SELECT
 
 same_user = session.get(User, user.id)
-# identity map 命中且未過期時，可能不需要 SELECT`,
+assert same_user is user               # identity 不變`,
             },
             reference: {
               label: "Refreshing / Expiring",
@@ -1014,6 +1565,10 @@ same_user = session.get(User, user.id)
         label: "Flushing",
         href: "https://docs.sqlalchemy.org/en/20/orm/session_basics.html#flushing",
       },
+      {
+        label: "Refreshing / Expiring",
+        href: "https://docs.sqlalchemy.org/en/20/orm/session_state_management.html#refreshing-expiring",
+      },
     ],
     sqlLog: [
       { kind: "comment", text: "# User() + add(): 尚未執行 SQL" },
@@ -1034,37 +1589,50 @@ same_user = session.get(User, user.id)
     ],
   },
   {
-    id: 5,
+    id: 6,
     slug: "declarative-mapping",
     shortTitle: "Model 與首次建表",
     title: "從 Database Model 建立第一版 Schema",
     subtitle:
-      "Declarative Model 同時描述 Python 類別與 Table metadata；只有 create_all() 或 migration 才會真正改變資料庫 schema。",
+      "同一份 Declarative class，一邊讓程式操作 Python 物件，一邊讓 SQLAlchemy 看懂資料表結構；只有 create_all() 或 migration 才會真正改變資料庫。",
     objectives: [
-      "使用 DeclarativeBase、Mapped 與 mapped_column",
+      "看懂 Declarative class 的 Python 物件與資料表結構兩種視角",
+      "把 Mapped、mapped_column 與傳統 SQL 欄位定義互相對照",
       "建立 nullable、unique、primary key、foreign key 與 relationship",
       "分清楚 Model、MetaData、create_all 與 migration",
     ],
     blocks: [
       {
         type: "flow",
-        title: "一份 Declarative class 同時提供兩個視角",
+        title: "先說清楚：兩個視角是哪兩個？",
+        intro:
+          "同一個 User class 是 Python 物件與 SQL 資料表之間的對照表。下面第 2、3 格才是「兩個視角」；第 4 格則是之後才發生的建表動作。",
         steps: [
           {
-            title: "Python class",
-            detail: "User 是可建立 instance、加方法與型別提示的 Python 類別。",
-            code: "class User(Base):",
+            title: "共同定義：Declarative class",
+            detail:
+              "先在 Python 記憶體中寫一份對照：User 對應 user_account，User.name 對應 name 欄位。此時資料庫還沒有被修改。",
+            code: "class User(Base): __tablename__ = 'user_account'",
+            tone: "neutral",
+          },
+          {
+            title: "視角一：Python 物件",
+            detail:
+              "應用程式把 User 當一般類別使用：建立物件、讀寫屬性，也可以加入方法。這一側在意的是「程式如何操作一位使用者」。",
+            code: "user = User(name='Amy'); user.name",
             tone: "orm",
           },
           {
-            title: "Table metadata",
-            detail: "User.__table__ 是 Core 的 Table 物件，含欄位與 constraints。",
-            code: "User.__table__",
+            title: "視角二：資料表結構",
+            detail:
+              "SQLAlchemy 把同一份 class 讀成建表藍圖：表名、欄位型別、NULL、主鍵、唯一與外鍵規則。這一側在意的是「資料庫要存成什麼結構」。",
+            code: "User.__table__.c.name",
             tone: "core",
           },
           {
-            title: "Database DDL",
-            detail: "只有 create_all(engine) 才檢查並送出 CREATE TABLE。",
+            title: "真正執行：Database DDL",
+            detail:
+              "前兩個視角只是同一份定義的兩種讀法。直到呼叫 create_all() 或執行 migration，SQLAlchemy 才把建表藍圖翻成 CREATE TABLE 送給資料庫。",
             code: "Base.metadata.create_all(engine)",
             tone: "commit",
           },
@@ -1074,32 +1642,249 @@ same_user = session.get(User, user.id)
         type: "concept",
         title: "Mapped[T] 不只是給型別檢查器",
         paragraphs: [
-          "Mapped[int]、Mapped[str] 讓 SQLAlchemy 2.0 同時取得 Python 型別與 ORM mapping 意圖。primary key、foreign key、nullable 等資料庫規則則由 mapped_column() 補充。",
+          "先從傳統 SQL 想：定義 name 欄位時，資料庫至少要知道它是 VARCHAR、最多多長、能不能是 NULL。Declarative mapping 只是把這些資訊改寫在 Python class 的屬性旁邊。",
+          "以 name: Mapped[str] = mapped_column(String(50)) 為例，左邊的 Mapped[str] 同時告訴型別檢查器「user.name 應是字串」，也告訴 SQLAlchemy「name 是要交給 ORM 管理的欄位屬性」。右邊的 mapped_column(String(50)) 再補上資料庫專用細節，例如 VARCHAR 長度、primary key、ForeignKey 或 unique。",
+          "Mapped 不會出現在資料庫的 SQL 裡，也不是執行時的資料驗證器。它是 SQLAlchemy 在 Python 端建立 Column metadata 的輸入；之後 create_all() 或 migration 才會把結果翻成 name VARCHAR(50) NOT NULL。",
         ],
         bullets: [
-          "Mapped[int] + primary_key=True 通常推導為不可為 NULL。",
-          "Mapped[str | None] 表示 Python 與欄位都允許 None。",
-          "ForeignKey('user_account.id') 建立資料庫 constraint，也協助 SQLAlchemy 推導 JOIN。",
-          "relationship() 描述物件間導覽與載入方式，不等同於 ForeignKey。",
+          "Mapped[str]：型別檢查器預期 Python 值是 str；沒有另寫 nullable 時，欄位通常推導成 NOT NULL。",
+          "Mapped[str | None]：Python 值可以是 str 或 None；沒有另寫 nullable 時，欄位通常允許 NULL。",
+          "Mapped[int] = mapped_column(primary_key=True)：Python 屬性是 int，資料庫欄位則是 PRIMARY KEY，因此也是 NOT NULL。",
+          "明確寫 nullable=True／False 會決定資料庫規則；實務上應讓它和 Mapped 的 None 註記保持一致，免得程式與 schema 各說各話。",
+        ],
+        highlightTerms: [
+          "name: Mapped[str] = mapped_column(String(50))",
+          "Mapped[int] = mapped_column(primary_key=True)",
+          "mapped_column(String(50))",
+          "Mapped[str | None]",
+          "Mapped[str]",
+        ],
+        image: {
+          src: "/course/ch06-mapped-vs-sql.avif",
+          alt: "name 欄位在 SQLAlchemy 中以 Mapped 與 mapped_column 定義，再建立成傳統 SQL 欄位的對照圖",
+          caption:
+            "上方是 Python／SQLAlchemy 寫法，下方是資料庫最後理解的傳統 SQL；Mapped 本身不會出現在 SQL 裡。",
+          width: 1024,
+          height: 1536,
+        },
+      },
+      {
+        type: "code",
+        title: "實際程式碼：切換兩種寫法逐項對照",
+        intro:
+          "右上方圖片先建立整體關係；這裡再用可複製的完整程式碼，對照 id、name 與 fullname 三個欄位。",
+        initialTab: "python",
+        tabs: [
+          {
+            id: "python",
+            label: "Declarative",
+            language: "python",
+            code: String.raw`class User(Base):
+    __tablename__ = "user_account"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(
+        String(50),
+        unique=True,
+    )
+    fullname: Mapped[str | None] = mapped_column(
+        String(100)
+    )`,
+            caption:
+              "name 不接受 NULL；fullname 的型別包含 None，因此在未覆寫 nullable 時會成為可為 NULL 的欄位。",
+          },
+          {
+            id: "sql",
+            label: "傳統 SQL",
+            language: "sql",
+            code: String.raw`CREATE TABLE user_account (
+    id INTEGER NOT NULL,
+    name VARCHAR(50) NOT NULL,
+    fullname VARCHAR(100),
+
+    CONSTRAINT pk_user_account PRIMARY KEY (id),
+    CONSTRAINT uq_user_account_name UNIQUE (name)
+);`,
+            caption:
+              "資料庫只看得到欄位與 constraints；它不認識 Python 的 Mapped。",
+          },
         ],
       },
       {
         type: "concept",
         title: "替 constraints 建立可預測的名字",
         paragraphs: [
-          "MetaData.naming_convention 讓 primary key、unique 與 foreign key constraints 擁有穩定名稱。這些名字會出現在資料庫 schema、錯誤訊息與 Alembic migration 中，比資料庫自動產生的匿名名稱更容易審查與回復。",
+          "constraint 可以先白話理解成「由資料庫把關的規則」：PRIMARY KEY 不可重複、UNIQUE 不可重複、FOREIGN KEY 必須指向存在的資料。即使程式完全不用 ORM，資料庫仍會執行這些規則。",
+          "在傳統 SQL 裡，CONSTRAINT uq_user_account_name UNIQUE (name) 的 uq_user_account_name 就是這條規則的名字。名字不會改變 UNIQUE 的效果；它像規則的標籤或把手，讓錯誤訊息可以指出是哪條規則，也讓 migration 能明確地 DROP CONSTRAINT uq_user_account_name。",
+          "如果不命名，資料庫可能自動產生 SYS_C008472、user_email_key 等不同格式的名字。MetaData.naming_convention 則按照固定公式命名，讓本機、測試與正式環境得到相同結果，也讓 Alembic migration 比較容易閱讀與回復。",
+          "要特別分清楚：naming_convention 只決定「已存在的 index 或 constraint 要叫什麼名字」，不會憑空新增主鍵、唯一、檢查或外鍵規則。仍然要在 mapped_column()、ForeignKey()、UniqueConstraint() 等地方宣告規則。",
         ],
         bullets: [
-          "pk_user_account：user_account 的 primary key。",
-          "uq_user_account_name：name 的 unique constraint。",
-          "fk_address_user_id_user_account：address.user_id 指向 user_account。",
+          "pk_user_account：pk 表示 primary key；後面是資料表 user_account。",
+          "uq_user_account_name：uq 表示 unique；後面是資料表與欄位名稱。",
+          "fk_address_user_id_user_account：fk 表示 foreign key；address.user_id 指向 user_account。",
           "命名規則應在第一個 migration 前確定，避免日後只為改名產生大量 schema 差異。",
+        ],
+        highlightTerms: [
+          "pk_user_account",
+          "uq_user_account_name",
+          "fk_address_user_id_user_account",
         ],
       },
       {
         type: "code",
-        title: "User 與 Address 的完整 typed mapping",
-        initialTab: "orm",
+        title: "逐行拆解：naming_convention 在命名什麼（選項）？",
+        intro:
+          "naming_convention 是選用設定；不設定也能建立資料表，只是 constraint 或 index 的名稱可能由資料庫自動產生。字典左邊的 ix、uq、ck、fk、pk 代表要命名的物件類型；右邊是名稱模板。SQLAlchemy 遇到對應的 index 或 constraint 時，才會把模板中的資料表名、欄位名代入。",
+        initialTab: "convention",
+        tabs: [
+          {
+            id: "convention",
+            label: "命名規則",
+            language: "python",
+            code: String.raw`class Base(DeclarativeBase):
+    metadata = MetaData(
+        naming_convention={
+            "ix": "ix_%(column_0_label)s",
+            "uq": "uq_%(table_name)s_%(column_0_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
+            "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+            "pk": "pk_%(table_name)s",
+        }
+    )`,
+            caption:
+              "把這份 MetaData 指定給 Base 後，所有繼承 Base 的 models 都共用同一套命名規則。",
+          },
+          {
+            id: "result",
+            label: "套用結果",
+            language: "text",
+            code: String.raw`規則類型  用途                         可能產生的名稱
+ix        Index（索引）              ix_user_account_name
+uq        UniqueConstraint（唯一）   uq_user_account_name
+ck        CheckConstraint（檢查）    ck_user_account_age_positive
+fk        ForeignKeyConstraint（外鍵） fk_address_user_id_user_account
+pk        PrimaryKeyConstraint（主鍵） pk_user_account`,
+            caption:
+              "前綴只是方便閱讀的慣例；真正的資料庫效果仍由 Index、UNIQUE、CHECK、FOREIGN KEY 與 PRIMARY KEY 本身決定。",
+          },
+        ],
+      },
+      {
+        type: "concept",
+        title: "模板中的 %(...)s 要怎麼讀？",
+        paragraphs: [
+          "%(table_name)s 這種寫法是命名模板的代換符號，不是 SQL 語法。建立 metadata 中的 constraint 時，SQLAlchemy 會把括號內的 token 換成當下的資料表或欄位資訊。",
+          "column_0 中的 0 表示「這個 constraint 涉及的第一個欄位」。例如 UniqueConstraint(\"first_name\", \"last_name\") 有兩個欄位，而目前這份 uq 模板只使用 column_0_name，因此名稱會以 first_name 組成。",
+        ],
+        bullets: [
+          "%(table_name)s：目前的資料表名稱，例如 user_account。",
+          "%(column_0_name)s：constraint 中第一個欄位的名稱，例如 name 或 user_id。",
+          "%(column_0_label)s：第一個欄位的 SQL label；一般單表欄位可先把它理解成用來識別該欄位的名稱。",
+          "%(referred_table_name)s：外鍵所指向的資料表名稱，例如 user_account。",
+          "%(constraint_name)s：建立 constraint 時手動給它的原始名稱。",
+        ],
+      },
+      {
+        type: "callout",
+        title: "ck 規則需要先提供 constraint_name",
+        body: "目前的 ck 模板使用 %(constraint_name)s，因此 CheckConstraint 通常要先寫成 CheckConstraint(\"age >= 0\", name=\"age_positive\")；套用模板後，完整名稱才會成為 ck_user_account_age_positive。若沒有使用 CheckConstraint，這條 ck 規則就不會產生任何東西。",
+        tone: "info",
+        highlightTerms: ["ck_user_account_age_positive"],
+        showInToc: false,
+      },
+      {
+        type: "concept",
+        title: "relationship() 是 Python 物件之間的導覽",
+        paragraphs: [
+          "ForeignKey 與 relationship() 處理的是不同層次。Address.user_id 上的 ForeignKey(\"user_account.id\") 會真的成為資料庫外鍵；relationship() 則建立 ORM 物件屬性，讓 Python 可以用 user.addresses 找到多個 Address，也可以用 address.user 回到所屬的 User。",
+          "因此 relationship() 本身不會建立 user_id 欄位或 FOREIGN KEY，也不會出現在 CREATE TABLE 裡。資料庫用 user_id 保存關聯；ORM 再根據 ForeignKey 與 relationship() 的設定，把它呈現成方便操作的 Python 物件。",
+          "Mapped[List[\"Address\"]] 表示 User.addresses 是多個 Address 組成的 collection；Mapped[User] 表示 Address.user 是單一 User。Address 加上引號，是因為宣告 User 時 Address class 還寫在後面。",
+        ],
+        bullets: [
+          "User.addresses 的 back_populates=\"user\"：指向另一個 class 上的 Address.user 屬性。",
+          "Address.user 的 back_populates=\"addresses\"：指回 User.addresses 屬性。",
+          "back_populates 裡填的是對方的 Python 屬性名稱，不是資料表名稱，也不是外鍵欄位名稱。",
+          "兩邊互相配對後，user.addresses.append(address) 會同步 address.user；反過來指定 address.user = user，也會維護對應的 collection。",
+        ],
+        highlightTerms: ["Mapped[List[\"Address\"]]", "Mapped[User]"],
+        image: {
+          src: "/course/ch06-relationship-back-populates.avif",
+          alt: "ForeignKey 在資料庫層連接 address.user_id 與 user_account.id，relationship 與 back_populates 在 ORM 物件層配對 User.addresses 和 Address.user 的示意圖",
+          caption:
+            "橘色表示資料庫外鍵；藍色表示 ORM 物件屬性；紫色雙向箭頭表示 back_populates 配對兩側屬性並同步物件狀態。",
+          width: 1536,
+          height: 1024,
+        },
+      },
+      {
+        type: "code",
+        title: "逐行拆解：relationship 與 back_populates",
+        intro:
+          "這是一個一對多關係：一位 User 可以有多個 Address，而每個 Address 屬於一位 User。先看 mapping 兩側如何互相指向，再看 instance 實際怎麼操作。",
+        initialTab: "mapping",
+        tabs: [
+          {
+            id: "mapping",
+            label: "兩側 Mapping",
+            language: "python",
+            code: String.raw`class User(Base):
+    __tablename__ = "user_account"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    # 一位 User 對應多個 Address。
+    # "user" 指向下面的 Address.user。
+    addresses: Mapped[List["Address"]] = relationship(
+        back_populates="user"
+    )
+
+
+class Address(Base):
+    __tablename__ = "address"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    # 真正存進資料庫、建立 FOREIGN KEY 的欄位。
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("user_account.id")
+    )
+
+    # 一個 Address 對應一位 User。
+    # "addresses" 指回上面的 User.addresses。
+    user: Mapped[User] = relationship(
+        back_populates="addresses"
+    )`,
+            caption:
+              "兩個 back_populates 的字串交叉指向對方的 relationship 屬性：addresses → user，user → addresses。",
+          },
+          {
+            id: "objects",
+            label: "物件操作",
+            language: "python",
+            code: String.raw`user = User(name="sandy")
+address = Address(email_address="sandy@example.com")
+
+user.addresses.append(address)
+
+assert address.user is user
+
+session.add(user)
+session.flush()
+
+# flush 後 ORM 會用這段關係設定 address.user_id。
+assert address.user_id == user.id`,
+            caption:
+              "back_populates 讓兩側 Python 屬性保持一致；flush 時仍然是 user_account.id 與 address.user_id 這組主鍵／外鍵寫進資料庫。",
+          },
+        ],
+      },
+      {
+        type: "code",
+        title: "完整例子：先讀熟悉的 SQL，再看 ORM 寫法",
+        intro:
+          "SQL DDL 是資料庫最後看到的結果；Declarative ORM 是同一份結構在 Python 裡的寫法。切換頁籤逐項對照 id、name、user_id、relationship 與三個 CONSTRAINT 名稱。",
+        initialTab: "sql",
         tabs: [
           {
             id: "sql",
@@ -1143,8 +1928,8 @@ metadata.create_all(engine)`,
             id: "orm",
             label: "Declarative ORM",
             language: "python",
-            code: chapter05Python,
-            caption: "完整範例也用 inspect(engine) 驗證 nullable、unique 與 foreign key 名稱。",
+            code: chapter06Python,
+            caption: "完整範例也用 inspect(engine) 驗證 nullable、unique 與 foreign key 名稱；relationship 的註解則標示兩側如何配對。",
           },
         ],
       },
@@ -1153,6 +1938,7 @@ metadata.create_all(engine)`,
         title: "定義 class 不會建立資料表",
         body: "class User(Base) 只建立 mapping 與 metadata。真正執行 DDL 的時點是 Base.metadata.create_all(engine)，它會先檢查資料表是否存在，再依外鍵順序送出 CREATE TABLE。",
         tone: "info",
+        showInToc: false,
       },
       {
         type: "concept",
@@ -1281,21 +2067,162 @@ class Address(Base):
     ],
   },
   {
-    id: 6,
+    id: 7,
     slug: "alembic-migrations",
     shortTitle: "Alembic Migration",
     title: "讓 Schema 變更可以審查、升級，也可以回復",
     subtitle:
       "Model 描述目前想要的結構；Alembic revision 記錄資料庫如何從一個版本走到下一個版本。",
     objectives: [
+      "從空專案初始化 Alembic，並產生第一版 revision",
       "建立連結 Base.metadata 的 Alembic environment",
       "產生並審查 upgrade 與 downgrade",
       "用 current、history、check 與 inspector 驗證 schema",
     ],
     blocks: [
       {
+        type: "concept",
+        title: "第一版 migration 從哪裡來？",
+        paragraphs: [
+          "alembic init migrations 只在專案第一次導入 Alembic 時執行，用來建立 alembic.ini、env.py 與 versions 目錄。接著在 env.py 把 target_metadata 指向 Base.metadata，Alembic 才知道 Model 所描述的目標 schema。",
+          "第一版也使用 revision --autogenerate 產生：Alembic 將空資料庫與當時的 Model 比較，寫出第一個 revision 檔。這個指令只產生檔案，不會修改資料庫；人工審查 upgrade() 與 downgrade() 後，仍要執行 upgrade head 才會真正建表。",
+          "Alembic 預設會產生類似 a1b2c3d4e5f6 的 revision ID。教材為了讓版本順序容易閱讀，才把兩個示範檔整理成 0001 與 0002；實務上不必手動改成流水號。",
+        ],
+        bullets: [
+          "init：建立 migration 環境，通常整個專案只做一次。",
+          "revision --autogenerate：比較目前資料庫與 target_metadata，產生候選版本檔。",
+          "upgrade head：執行已審查的 upgrade()，並更新 alembic_version。",
+        ],
+      },
+      {
+        type: "code",
+        title: "從零產生第一版 User migration",
+        intro:
+          "以下假設資料庫是空的，而且第一版 Model 暫時只有 User。完成並套用第一版後，再加入 Address 產生下一版。",
+        initialTab: "init",
+        tabs: [
+          {
+            id: "init",
+            label: "1. 初始化",
+            language: "bash",
+            code: String.raw`# 安裝 Alembic；已經加入專案依賴時不必重複執行
+python -m pip install alembic
+
+# 只在專案第一次導入 Alembic 時執行
+# 這會建立 alembic.ini、migrations/env.py 與 migrations/versions/
+alembic init migrations`,
+            caption: "已經有 alembic.ini 與 migrations/ 的專案，不要再次執行 init。",
+          },
+          {
+            id: "first-model",
+            label: "2. 第一版 Model",
+            language: "python",
+            code: String.raw`# app/models.py
+from sqlalchemy import String
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+# 第一版先只定義 User；Address 會留到第二版再加入。
+class User(Base):
+    __tablename__ = "user_account"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(50), unique=True)
+
+
+# 此處不要先呼叫 Base.metadata.create_all()。
+# 第一版要讓 Alembic 比較「空資料庫」與 Base.metadata 後產生。`,
+            caption: "產生第一版時，Model 應只包含第一版預計建立的 schema。",
+          },
+          {
+            id: "target-metadata",
+            label: "3. 連接 metadata",
+            language: "python",
+            code: String.raw`# migrations/env.py
+# 把 app.models 換成專案真正存放 Base 的 import path。
+from app.models import Base
+
+# 預設範本原本是 target_metadata = None；
+# 改成 Base.metadata 後，--autogenerate 才能讀到 Model。
+target_metadata = Base.metadata
+
+# env.py 其餘由 alembic init 產生的連線程式保留。
+# run_migrations_online() 內的 context.configure() 會使用：
+context.configure(
+    connection=connection,
+    target_metadata=target_metadata,
+    compare_type=True,  # 欄位型別改變時也產生候選差異
+)`,
+            caption: "alembic.ini 的 sqlalchemy.url 也必須指向要比較與升級的資料庫。",
+          },
+          {
+            id: "generate-first",
+            label: "4. 產生並套用",
+            language: "bash",
+            code: String.raw`# 先確認 alembic.ini 的 sqlalchemy.url 指向「空資料庫」
+# -m 只是方便人閱讀的版本說明，不是 revision ID
+alembic revision --autogenerate -m "create user account"
+
+# 上一步只在 migrations/versions/ 產生 Python 檔，尚未建表
+# 打開新檔，人工檢查 upgrade() 與 downgrade() 後再繼續
+alembic upgrade head
+
+# 確認資料庫已記錄目前的第一版 revision
+alembic current
+alembic history`,
+            caption: "若 autogenerate 顯示沒有差異，先檢查 target_metadata、資料庫 URL，以及是否曾用 create_all() 建過表。",
+          },
+          {
+            id: "generated-first",
+            label: "5. 產生結果",
+            language: "python",
+            code: String.raw`# migrations/versions/a1b2c3d4e5f6_create_user_account.py
+from alembic import op
+import sqlalchemy as sa
+
+
+# 真實 revision ID 由 Alembic 產生，每次執行都可能不同。
+revision = "a1b2c3d4e5f6"
+
+# None 代表這是 revision chain 的第一版，前面沒有舊版本。
+down_revision = None
+
+# 這個線性 migration 範例沒有分支或額外相依版本。
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    # upgrade head 時建立第一版的 user_account。
+    op.create_table(
+        "user_account",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("name", sa.String(length=50), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("name"),
+    )
+
+
+def downgrade() -> None:
+    # downgrade base 時撤銷第一版建立的資料表。
+    op.drop_table("user_account")`,
+            caption: "Autogenerate 的實際輸出會依資料庫 dialect、Model 與 naming convention 略有不同。",
+          },
+        ],
+      },
+      {
+        type: "callout",
+        title: "教材範例已經初始化完成",
+        body: "course_examples/migration_demo/ 已包含 alembic.ini、env.py、0001 與 0002，因此可以直接練習 upgrade／downgrade，不需要再執行 alembic init。若現在拿已包含 User 與 Address 的最終 models.py 對空資料庫執行 autogenerate，第一版會一次產生兩張表；要重現教材的兩版歷程，必須先只保留 User 產生並套用第一版，再加入 Address 產生第二版。",
+        tone: "info",
+      },
+      {
         type: "flow",
-        title: "一次安全的 schema 變更流程",
+        title: "從第一版繼續產生下一版",
         steps: [
           {
             title: "修改 Model",
@@ -1365,10 +2292,15 @@ alembic upgrade head`,
             id: "revision",
             label: "第二個 revision",
             language: "python",
-            code: String.raw`revision = "0002"
+            code: String.raw`# 這兩個值把本檔接到 Alembic 的 revision chain：
+# 0002 的上一版是 0001。
+revision = "0002"
 down_revision = "0001"
 
+# upgrade() 與 downgrade() 是 Alembic 規定的標準函式名稱，不是任意命名。
+# 執行 alembic upgrade 時，Alembic 會自動呼叫 upgrade()。
 def upgrade() -> None:
+    # 從 0001 升到 0002：建立 Address 資料表及其外鍵。
     op.create_table(
         "address",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -1381,7 +2313,9 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_address")),
     )
 
+# 執行 alembic downgrade 時，Alembic 會自動呼叫 downgrade()。
 def downgrade() -> None:
+    # 從 0002 退回 0001：撤銷 upgrade() 建立的 Address 資料表。
     op.drop_table("address")`,
             caption: "upgrade 與 downgrade 都是明確、可審查的 schema 操作。",
           },
@@ -1389,7 +2323,7 @@ def downgrade() -> None:
             id: "runner",
             label: "完整驗證程式",
             language: "python",
-            code: chapter06Python,
+            code: chapter07Python,
             caption: "範例使用暫存 SQLite 檔升級、降級、再升級，不會在專案留下資料庫檔。",
           },
         ],
@@ -1539,7 +2473,7 @@ alembic check`,
     ],
   },
   {
-    id: 7,
+    id: 8,
     slug: "select-join-crud",
     shortTitle: "SELECT、JOIN 與 CRUD",
     title: "把 SQL 結構翻成可組合的 Python Expression",
@@ -1616,7 +2550,7 @@ rows = session.execute(statement).all()`,
             id: "orm",
             label: "完整範例",
             language: "python",
-            code: chapter07Python,
+            code: chapter08Python,
             caption: "範例會建立資料、執行 JOIN 與 aggregate，並 assert 結果。",
           },
         ],
@@ -1802,7 +2736,7 @@ session.commit()`,
     ],
   },
   {
-    id: 8,
+    id: 9,
     slug: "mvcc-isolation-and-locks",
     shortTitle: "MVCC、隔離與鎖",
     title: "兩個交易同時工作時，誰看得到什麼？",
@@ -1814,6 +2748,13 @@ session.commit()`,
       "使用 FOR UPDATE、NOWAIT、SKIP LOCKED 與 retry",
     ],
     blocks: [
+      {
+        type: "callout",
+        title: "本章學習範圍",
+        body: "本章不探討資料庫 MVCC 的內部機制，只專注於 SQLAlchemy 的語法與操作方式。",
+        tone: "info",
+        showInToc: false,
+      },
       {
         type: "flow",
         title: "先把並行問題拆成四個問題",
@@ -1847,64 +2788,6 @@ session.commit()`,
         paragraphs: [
           "PostgreSQL 以多版本並行控制保存資料列版本。READ COMMITTED 的每個 statement 取得新的 snapshot，所以同一交易第二次 SELECT 可能看見別人剛 commit 的值；REPEATABLE READ 則讓整個交易維持第一次查詢建立的 snapshot。",
           "這是資料庫可見性，不等同 ORM instance 是否刷新。Session 已載入某個 primary key 後，identity map 會維持同一個 Python object；需要重新讀取時使用 expire()、refresh() 或 populate_existing，而且資料庫隔離層級仍然是最終上限。",
-        ],
-      },
-      {
-        type: "code",
-        title: "Transaction A 讀兩次，Transaction B 在中間提交",
-        initialTab: "timeline",
-        tabs: [
-          {
-            id: "timeline",
-            label: "交易時間線",
-            language: "text",
-            code: String.raw`初始 balance = 100
-
-Transaction A              Transaction B
-------------------------   ------------------------
-BEGIN
-SELECT balance → 100
-                           BEGIN
-                           UPDATE balance = 120
-                           COMMIT
-SELECT balance → ?
-COMMIT
-
-READ COMMITTED  → 第二次是 120
-REPEATABLE READ → 第二次仍是 100
-新交易           → 120`,
-            caption: "同樣的 SQL 時間線，隔離層級不同就可能得到不同答案。",
-          },
-          {
-            id: "core",
-            label: "Core 範例",
-            language: "python",
-            code: String.raw`reader_engine = engine.execution_options(
-    isolation_level="REPEATABLE READ"
-)
-
-with reader_engine.connect() as reader:
-    transaction = reader.begin()
-    first = reader.scalar(select(account.c.balance))
-
-    with engine.begin() as writer:
-        writer.execute(
-            update(account).values(balance=120)
-        )
-
-    second = reader.scalar(select(account.c.balance))
-    transaction.commit()
-
-assert (first, second) == (100, 100)`,
-            caption: "範例使用 Core Connection，避免 ORM identity map 把資料庫 snapshot 行為遮住。",
-          },
-          {
-            id: "full",
-            label: "完整 PostgreSQL 範例",
-            language: "python",
-            code: chapter08Python,
-            caption: "完整範例也重現 lost update、atomic update 與 FOR UPDATE NOWAIT。",
-          },
         ],
       },
       {
@@ -2113,7 +2996,7 @@ account_row.balance += 10
     ],
   },
   {
-    id: 9,
+    id: 10,
     slug: "relationships-and-n-plus-one",
     shortTitle: "Relationship 與 N+1",
     title: "最危險的 SQL，常藏在屬性存取裡",
@@ -2128,28 +3011,82 @@ account_row.balance += 10
       {
         type: "flow",
         title: "N+1 是怎麼出現的",
+        intro:
+          "這裡的 N 是第一個查詢回傳的 parent 數量。以下假設資料庫中有 3 個 User。",
         steps: [
           {
-            title: "先載入 N 個 User",
-            detail: "第一個 SELECT 只取 user_account。",
-            code: "users = session.scalars(select(User)).all()",
+            title: "第 1 次：載入 3 個 User",
+            detail: "第一個 SELECT 只取 user_account，addresses 尚未載入。",
+            code: "users = session.scalars(select(User)).all()  # 1 次",
             tone: "core",
           },
           {
             title: "進入 Python 迴圈",
-            detail: "每次存取尚未載入的 user.addresses。",
+            detail: "第一次存取每個 user.addresses 時，預設 lazy loader 才開始查 Address。",
             tone: "neutral",
           },
           {
-            title: "每個 User 再一個 SELECT",
-            detail: "N 個 parent 可能再產生 N 次 lazy load。",
+            title: "再查 3 次 Address",
+            detail: "每個 User 各發出一次 WHERE address.user_id = ?。",
             code: "for user in users: print(user.addresses)",
             tone: "orm",
           },
           {
-            title: "總查詢數 1 + N",
-            detail: "資料量增加時，網路往返與延遲快速放大。",
+            title: "總數：1 + 3 = 4 次",
+            detail: "若第一個查詢回傳 100 個 User，同一段程式最多會變成 101 次 SELECT。",
             tone: "commit",
+          },
+        ],
+      },
+      {
+        type: "code",
+        title: "先重現：3 個 User，為什麼跑了 4 次 SELECT？",
+        intro:
+          "問題不在 for 迴圈本身，而是迴圈中讀取了尚未載入的 relationship 屬性。結果仍然正確，所以 N+1 很容易被忽略。",
+        image: {
+          src: "/course/ch10-user-address-n-plus-one.png",
+          alt: "三個 User 各自對應一個 Address collection，第一次讀取每個 user.addresses 會各發出一次 lazy SELECT，因此總共執行四次 SELECT",
+          caption:
+            "先載入 3 個 User，再為每個 user.addresses 各查一次；即使 collection 為空也需要查詢。",
+          width: 1536,
+          height: 1024,
+        },
+        initialTab: "python",
+        tabs: [
+          {
+            id: "python",
+            label: "Python",
+            language: "python",
+            code: String.raw`users = session.scalars(
+    select(User).order_by(User.id)
+).all()  # 第 1 次 SELECT：取得 3 個 User
+
+for user in users:
+    # addresses 預設是 lazy loading。
+    # 每個 User 第一次存取時各多一次 SELECT。
+    print(user.name, user.addresses)
+
+# 1 次查 User + 3 次查 Address = 4 次 SELECT`,
+            caption:
+              "N+1 的 N 指 parent 數量，不是每個 parent 擁有幾筆 child。",
+          },
+          {
+            id: "sql",
+            label: "實際 SQL 形狀",
+            language: "sql",
+            code: String.raw`-- 1：先取得 3 個 User
+SELECT id, name
+FROM user_account
+ORDER BY id;
+
+-- +3：迴圈第一次讀取每個 user.addresses
+SELECT * FROM address WHERE user_id = 1;
+SELECT * FROM address WHERE user_id = 2;
+SELECT * FROM address WHERE user_id = 3;
+
+-- 總共 1 + N = 1 + 3 = 4 次 SELECT`,
+            caption:
+              "即使某個 User 沒有 Address，仍需要查一次才能知道 collection 是空的。",
           },
         ],
       },
@@ -2167,41 +3104,390 @@ account_row.balance += 10
         ],
       },
       {
+        type: "callout",
+        title: "先回想：relationship 屬性何時會查資料庫？",
+        body: "如果「讀取 user.addresses 為什麼會多一個 SELECT」還不熟，可以先回顧第 5 章「CRUD 何時真的執行」中的 lazy loading 與 Session 狀態。理解屬性存取觸發 SQL 的時機後，再看本章的 N+1 會更直覺。",
+        tone: "review",
+        action: {
+          label: "回顧第 5 章",
+          href: "/chapter/when-sql-executes",
+          ariaLabel: "前往第 5 章：CRUD 何時真的執行",
+        },
+        showInToc: false,
+      },
+      {
         type: "code",
-        title: "從 3 次 SELECT 降成 2 次",
-        initialTab: "orm",
+        title: "解法一：selectinload 用第二個 IN 查詢整批載入",
+        overview: {
+          title: "selectinload 到底是什麼？",
+          paragraphs: [
+            "selectinload() 是 relationship 的 eager loader option（預先載入策略）。它告訴 SQLAlchemy：查完這批 parent 後，立刻把這批 parent 所需的關聯資料一次載入。",
+            "以 3 個 User 為例，整個載入流程如下圖。重點是第二個 SELECT 服務整批 User，不是每個 User 各查一次。",
+            "所以它不是把 1 + N 變成完全沒有額外查詢，而是通常把查詢數穩定成 2 次。當 parent 主鍵很多時，SQLAlchemy 也可能把 IN 清單分批，因此精確次數可能多於 2，但不會退回逐一查詢每個 parent。",
+          ],
+          bullets: [
+            "one-to-many／many-to-many collection 通常可先考慮 selectinload()。",
+            "parent 查詢保持原樣，不會因 JOIN 讓同一個 parent row 重複很多次。",
+            "它與 joinedload() 都是 eager loading；差別主要在 SQL 形狀與查詢次數。",
+          ],
+        },
+        image: {
+          src: "/course/ch10-selectinload-two-query-flow.svg",
+          alt: "selectinload 先查出三個 User 與主鍵，再用 WHERE user_id IN 1、2、3 一次取得所有 Address，最後由 ORM 依 user_id 填回各個 user.addresses",
+          captionItems: [
+            {
+              label: "第二次 SELECT",
+              text: "整批相關資料一次取回。",
+              tone: "sql",
+            },
+            {
+              label: "ORM 回填 collection",
+              text: "Python 記憶體中的物件整理，不是資料庫動作。",
+              tone: "orm",
+            },
+          ],
+          width: 1600,
+          height: 900,
+          layout: "wide",
+        },
+        initialTab: "python",
         tabs: [
           {
             id: "sql",
-            label: "Lazy SQL",
+            label: "產生的 SQL",
             language: "sql",
-            code: String.raw`SELECT * FROM user_account ORDER BY id; -- 1 次
-SELECT * FROM address WHERE user_id = 1; -- +1
-SELECT * FROM address WHERE user_id = 2; -- +1`,
-            caption: "兩個 User 產生 1 + 2 = 3 次 SELECT。",
+            code: String.raw`-- 第 1 次：取得所有 User
+SELECT id, name
+FROM user_account
+ORDER BY id;
+
+-- 第 2 次：一次取得這批 User 的所有 Address
+SELECT id, email_address, user_id
+FROM address
+WHERE user_id IN (1, 2, 3);`,
+            caption: "3 個 User 仍通常只有 2 次 SELECT。",
           },
           {
-            id: "core",
-            label: "selectinload",
+            id: "python",
+            label: "Python",
             language: "python",
-            code: String.raw`statement = (
+            code: String.raw`from sqlalchemy.orm import selectinload
+
+statement = (
     select(User)
     .options(selectinload(User.addresses))
     .order_by(User.id)
 )
 users = session.scalars(statement).all()
 
-# 第 1 次：查 User
-# 第 2 次：WHERE address.user_id IN (?, ?)
-# 後續存取 user.addresses 不再查詢`,
-            caption: "集合關聯通常優先考慮 selectinload()。",
+# addresses 已由第二個 IN query 整批填好
+for user in users:
+    print(user.name, user.addresses)  # 不再發 SQL`,
+            caption:
+              "options() 只套用在這個 statement，沒有全域改掉 relationship。",
+          },
+        ],
+      },
+      {
+        type: "code",
+        title: "解法二：用 joinedload 透過 JOIN 一次載入",
+        intro:
+          "若希望同一個 SELECT 直接帶回 User 與 Address，可用 joinedload()。對 collection 必須呼叫 unique()，把 JOIN 產生的重複 User rows 合併回唯一的 User 物件。不過「只有 1 次查詢」不等於資料量一定比較小；還要看 JOIN 最後產生多少 rows。",
+        initialTab: "joinedload",
+        tabs: [
+          {
+            id: "joinedload",
+            label: "joinedload",
+            language: "python",
+            code: String.raw`from sqlalchemy.orm import joinedload
+
+statement = (
+    select(User)
+    .options(joinedload(User.addresses))
+    .order_by(User.id)
+)
+
+users = (
+    session.scalars(statement)
+    .unique()  # collection joinedload 必須去除重複的 User rows
+    .all()
+)
+
+for user in users:
+    print(user.name, user.addresses)  # 不再發 SQL`,
+            caption: "查詢數降為 1，但結果集的 row 數可能因 collection 大小而放大。",
           },
           {
-            id: "orm",
-            label: "可執行比較",
+            id: "sql",
+            label: "產生的 SQL",
+            language: "sql",
+            code: String.raw`SELECT
+    user_account.id,
+    user_account.name,
+    address_1.id,
+    address_1.email_address,
+    address_1.user_id
+FROM user_account
+LEFT OUTER JOIN address AS address_1
+    ON user_account.id = address_1.user_id
+ORDER BY user_account.id;`,
+            caption:
+              "LEFT OUTER JOIN 會保留沒有 Address 的 User；一個 User 有多個 Address 時，User 欄位會重複出現在多個 result rows。",
+          },
+          {
+            id: "explicit-join",
+            label: "自己寫 JOIN",
             language: "python",
-            code: chapter09Python,
-            caption: "事件監聽器實際計算 lazy 與 selectin load 的 SELECT 次數。",
+            code: String.raw`from sqlalchemy.orm import contains_eager
+
+statement = (
+    select(User)
+    .outerjoin(User.addresses)
+    # 告訴 ORM：上面的 JOIN 也要用來填入 User.addresses
+    .options(contains_eager(User.addresses))
+    .order_by(User.id, Address.id)
+)
+users = session.scalars(statement).unique().all()`,
+            caption:
+              "需要用關聯欄位篩選或排序時，可明確寫 JOIN 並搭配 contains_eager()。",
+          },
+        ],
+      },
+      {
+        type: "code",
+        title: "真正可怕的是兩個 collection：1000 × 1000 rows",
+        intro:
+          "單一 User 有 1000 筆 Address，只 joinedload(User.addresses) 時，大致會得到 1000 個 result rows。真正危險的是同一層同時 joinedload 兩個 collection：若這個 User 另有 1000 筆 Order，資料庫必須把每筆 Address 與每筆 Order 配成一組，於是是 1000 × 1000 = 1,000,000 rows，而不是 1000 + 1000 = 2000 rows。這種 sibling collection 間的乘法放大，常被稱為 Cartesian explosion。",
+        initialTab: "danger",
+        tabs: [
+          {
+            id: "danger",
+            label: "危險組合",
+            language: "python",
+            code: String.raw`statement = select(User).options(
+    joinedload(User.addresses),  # 這位 User 有 1000 筆
+    joinedload(User.orders),     # 這位 User 也有 1000 筆
+)
+
+users = session.scalars(statement).unique().all()
+
+# SQL result rows（只算這一位 User）：
+# 1 × 1000 addresses × 1000 orders
+# = 1,000,000 rows`,
+            caption:
+              "查詢仍然只有 1 次，但資料庫產生、傳輸與 ORM 處理的 rows 已經爆炸。",
+          },
+          {
+            id: "row-shape",
+            label: "為何是相乘",
+            language: "text",
+            code: String.raw`同一位 User 的 JOIN 組合：
+
+(Address 1, Order 1)
+(Address 1, Order 2)
+...
+(Address 1, Order 1000)
+(Address 2, Order 1)
+...
+(Address 1000, Order 1000)
+
+總數 = 1000 × 1000 = 1,000,000 rows
+
+每一筆 Address 會重複 1000 次；
+每一筆 Order 也會重複 1000 次。`,
+            caption:
+              "這不是 ORM 建出一百萬個不同物件，而是 SQL result set 先出現一百萬種 JOIN 組合。",
+          },
+          {
+            id: "safer",
+            label: "較安全的 collection 載入",
+            language: "python",
+            code: String.raw`statement = select(User).options(
+    selectinload(User.addresses),
+    selectinload(User.orders),
+)
+users = session.scalars(statement).all()
+
+# 通常是 3 次 SELECT：
+# 1 次 User + 1 次整批 Address + 1 次整批 Order
+# result rows 大致是 1 + 1000 + 1000，而不是 1,000,000`,
+            caption:
+              "collection 多或基數大時，寧可多幾次可預測的 SELECT，也常比一個巨大的 JOIN 便宜。",
+          },
+        ],
+        definitions: [
+          {
+            term: "Cartesian explosion",
+            description:
+              "同一個 parent 同時 JOIN 多個 sibling collections 時，各 collection 的 row 數彼此相乘，導致 result set 急遽膨脹。",
+          },
+          {
+            term: ".unique() 的界線",
+            description:
+              "它會把回傳結果中的重複 ORM entity 合併，卻不能讓資料庫少產生 rows，也不能省掉 rows 傳輸與 ORM 處理成本。",
+          },
+        ],
+      },
+      {
+        type: "code",
+        title: "SQL 有重複 User row，為什麼 Python 只看到一個 User？",
+        intro:
+          "JOIN 後，User 1 會因為有兩筆 Address 而出現在兩個 SQL result rows。ORM Identity Map 以「mapped class + primary key」辨認物件，所以兩列中的 User(id=1) 都會指向同一個 Python 物件；joinedload() 再把不同的 Address 填入它的 addresses collection。最後，.unique() 負責從回傳的 Result 中濾掉重複出現的 User 物件。",
+        initialTab: "python-objects",
+        tabs: [
+          {
+            id: "sql-rows",
+            label: "SQL result rows",
+            language: "text",
+            code: String.raw`[
+    (User 1, AddressA),
+    (User 1, AddressB),
+    (User 2, AddressC),
+]`,
+            caption:
+              "SQL 的 row 數代表 JOIN 組合；User 1 有兩筆 Address，因此會重複兩次。",
+          },
+          {
+            id: "python-objects",
+            label: "ORM objects",
+            language: "python",
+            code: String.raw`users = (
+    session.scalars(statement)
+    .unique()
+    .all()
+)
+
+# 概念上的物件圖
+[
+    User(
+        id=1,
+        addresses=[AddressA, AddressB],
+    ),
+    User(
+        id=2,
+        addresses=[AddressC],
+    ),
+]`,
+            caption:
+              "兩個 SQL rows 共用同一個 User(id=1) instance；AddressA、AddressB 則被收進同一個 addresses collection。",
+          },
+        ],
+        definitions: [
+          {
+            term: "Identity Map",
+            description:
+              "Session 內以 mapped class 與 primary key 記住已載入物件，讓同一筆資料在同一個 Session 中維持同一個 Python object identity。",
+          },
+          {
+            term: "Result.unique()",
+            description:
+              "過濾 Result 中因 collection JOIN 而重複出現的 ORM entity；它不是 Identity Map 本身。",
+          },
+        ],
+      },
+      {
+        type: "callout",
+        title: "只寫 .join(User.addresses) 不一定能解決 N+1",
+        body: "select(User).join(User.addresses) 的主要作用是改變 FROM／WHERE 可用的資料，並不會自動把 JOIN 到的 Address 填進 User.addresses。之後讀取 user.addresses 仍可能觸發 lazy SELECT。若 JOIN 的目的包含載入 relationship，請用 joinedload()，或將明確 JOIN 搭配 contains_eager()。",
+        tone: "warning",
+      },
+      {
+        type: "concept",
+        title: "raiseload() 不是載入：它是 lazy loading 的警報器",
+        paragraphs: [
+          "raiseload() 不會預先載入 relationship。它讓指定的 relationship 保持未載入，但把原本「第一次存取就偷偷發 SELECT」的行為改成直接拋出 InvalidRequestError。如此一來，隱藏的 N+1 不再只是 production 才變慢，而會在開發或測試中立刻失敗。",
+          "它很適合用來建立查詢契約：先用 selectinload() 或 joinedload() 明確載入這段程式允許使用的關聯，再用 raiseload(\"*\") 禁止其餘 relationship 發生意外 lazy loading。若程式後來多讀了一個未準備的 relationship，測試會馬上指出問題。",
+        ],
+        bullets: [
+          "raiseload(User.addresses) 只保護指定的 relationship。",
+          "raiseload(\"*\") 是 wildcard，會套用到查詢路徑上的其餘 relationships。",
+          "已經 eager load 完成的 relationship 可以正常讀取，不會因 raiseload(\"*\") 報錯。",
+          "它只針對 relationship；而且 Session.flush() 為完成 Unit of Work 所需的內部載入不受它保證。",
+        ],
+      },
+      {
+        type: "code",
+        title: "先載入允許的關聯，其餘一律禁止偷查",
+        intro:
+          "最直接的用法是保護單一屬性；更實用的測試寫法則是列出允許的 eager loads，再用 wildcard 封住其餘關聯。",
+        initialTab: "single",
+        tabs: [
+          {
+            id: "single",
+            label: "保護單一 relationship",
+            language: "python",
+            code: String.raw`from sqlalchemy.orm import raiseload
+
+statement = select(User).options(
+    raiseload(User.addresses)
+)
+user = session.scalars(statement).first()
+
+print(user.name)       # 可以：name 已經載入
+print(user.addresses)  # InvalidRequestError
+                         # 不會偷偷補一個 SELECT`,
+            caption:
+              "raiseload() 本身沒有載入資料；它只取代原本的 lazy loader。",
+          },
+          {
+            id: "allow-list",
+            label: "允許清單",
+            language: "python",
+            code: String.raw`from sqlalchemy.orm import raiseload, selectinload
+
+statement = select(User).options(
+    selectinload(User.addresses),  # 明確允許並預先載入
+    raiseload("*"),                # 其餘 relationship 禁止 lazy load
+)
+users = session.scalars(statement).all()
+
+for user in users:
+    print(user.addresses)  # 可以：已由 selectinload() 載入
+
+# 若後續程式存取其他未載入的 relationship，
+# 會拋出 InvalidRequestError，而不是暗中發 SELECT。`,
+            caption:
+              "這種「eager-load allow list + raiseload wildcard」很適合查詢數測試與 API handler。",
+          },
+          {
+            id: "pytest",
+            label: "測試中的用途",
+            language: "python",
+            code: String.raw`def test_user_list_has_no_hidden_lazy_queries(session):
+    users = session.scalars(
+        select(User).options(
+            selectinload(User.addresses),
+            raiseload("*"),
+        )
+    ).all()
+
+    # render_user_list 若誤讀未載入的 relationship，
+    # 測試會直接收到 InvalidRequestError。
+    render_user_list(users)`,
+            caption:
+              "raiseload() 把效能假設變成可執行的測試護欄，而不是靠 code review 猜測。",
+          },
+        ],
+        definitions: [
+          {
+            term: "InvalidRequestError",
+            description:
+              "程式存取被 raiseload() 保護且尚未載入的 relationship 時，SQLAlchemy 拋出的 ORM 錯誤。",
+          },
+        ],
+      },
+      {
+        type: "code",
+        title: "可執行比較：4 次、1 次、2 次",
+        initialTab: "python",
+        tabs: [
+          {
+            id: "python",
+            label: "完整 Python",
+            language: "python",
+            code: chapter10Python,
+            caption:
+              "事件監聽器實際計算 lazy、joinedload 與 selectinload 的 SELECT 次數。",
           },
         ],
       },
@@ -2227,7 +3513,7 @@ users = session.scalars(statement).all()
             action: "joinedload()",
             sql: "同一 SELECT 加 JOIN",
             transaction: "查詢時載入",
-            note: "many-to-one 很合適；collection 可能放大 result rows",
+            note: "many-to-one 很合適；多個 sibling collections 可能讓 rows 彼此相乘",
             status: "sent",
           },
           {
@@ -2312,9 +3598,10 @@ for user in users:
             question: "selectinload、joinedload 與 raiseload 應該怎麼選？",
             summary: "collection 通常先考慮 selectinload；適合 JOIN 的關聯可用 joinedload；想禁止意外 lazy SQL 時用 raiseload。",
             paragraphs: [
-              "selectinload() 通常先查 parent，再用 WHERE foreign_key IN (...) 一次載入整批 collection，查詢數固定且不會把 parent row 大量重複，常是 one-to-many collection 的好起點。",
-              "joinedload() 把關聯放進同一個 SELECT，many-to-one 等 scalar relationship 常很合適；對 collection 則可能因 JOIN 放大 result rows，而且以 scalars() 讀取時通常需要 unique()。raiseload() 不載入關聯，而是在原本會 lazy load 的存取點直接報錯，適合測試中阻止隱含 IO。",
-              "沒有一個策略適用所有情況。應根據關聯基數、查詢條件、分頁與實測 SQL 選擇，而不是把所有 relationship 全域改成同一種 eager loader。",
+              "selectinload() 通常先查 parent，再用 WHERE foreign_key IN (...) 一次載入整批 collection；查詢次數通常不會隨 parent 數量線性增加，也不會把 parent row 大量重複，常是 one-to-many collection 的好起點。",
+              "joinedload() 把關聯放進同一個 SELECT，many-to-one 等 scalar relationship 常很合適；對 collection 則可能因 JOIN 放大 result rows，而且以 scalars() 讀取時需要 unique()。尤其同時 JOIN 兩個 sibling collections 時，row 數是兩邊基數相乘：1000 筆 Address 與 1000 筆 Order 可能先形成 1,000,000 個 SQL rows；unique() 只整理最後的 ORM 結果，無法省掉資料庫產生、傳輸與處理這些 rows 的成本。",
+              "raiseload() 完全不載入關聯，而是在原本會 lazy load 的存取點直接拋出 InvalidRequestError。測試中可先明確 eager load 允許使用的關聯，再加 raiseload(\"*\")，讓任何未預期的 relationship 存取立即失敗。",
+              "單獨的 select(User).join(User.addresses) 不等於 eager loading。若要讓 ORM 用 JOIN 結果填入 relationship，使用 joinedload()；需要自己控制 JOIN 來篩選或排序時，則把明確 JOIN 搭配 contains_eager()。",
             ],
             code: {
               language: "python",
@@ -2322,8 +3609,10 @@ for user in users:
               code: String.raw`# collection：通常優先嘗試
 select(User).options(selectinload(User.addresses))
 
-# scalar relationship：JOIN 常很有效
-select(Address).options(joinedload(Address.user))
+# collection 也能用 JOIN，但讀取 Result 時要 unique()
+users = session.scalars(
+    select(User).options(joinedload(User.addresses))
+).unique().all()
 
 # 測試：意外 lazy load 立刻失敗
 select(User).options(raiseload(User.addresses))`,
@@ -2364,290 +3653,23 @@ select(User).options(raiseload(User.addresses))`,
       { kind: "parameter", text: "[parameters] (1,)" },
       { kind: "sql", text: "SELECT * FROM address WHERE ? = address.user_id" },
       { kind: "parameter", text: "[parameters] (2,)" },
+      { kind: "sql", text: "SELECT * FROM address WHERE ? = address.user_id" },
+      { kind: "parameter", text: "[parameters] (3,)" },
+      { kind: "comment", text: "# joinedload" },
+      {
+        kind: "sql",
+        text: "SELECT user_account.*, address_1.* FROM user_account LEFT OUTER JOIN address AS address_1 ON user_account.id = address_1.user_id",
+      },
       { kind: "comment", text: "# selectinload" },
       { kind: "sql", text: "SELECT id, name FROM user_account ORDER BY id" },
       {
         kind: "sql",
-        text: "SELECT * FROM address WHERE address.user_id IN (?, ?)",
-      },
-      { kind: "success", text: "-- lazy: 3 queries / selectin: 2 queries" },
-    ],
-  },
-  {
-    id: 10,
-    slug: "address-book-practice",
-    shortTitle: "實戰與最佳實務",
-    title: "把觀念組成一個可靠的資料存取層",
-    subtitle:
-      "最後用 User／Address 完成通訊錄：Engine 與 sessionmaker 長期重用，每個 use case 擁有自己的 Session 與交易邊界。",
-    objectives: [
-      "整合 mapping、CRUD、transaction 與 eager loading",
-      "建立清楚的 Engine／Session scope",
-      "用 SQL log 與測試驗證資料層",
-    ],
-    blocks: [
-      {
-        type: "flow",
-        title: "一個 production-minded 同步資料流程",
-        steps: [
-          {
-            title: "應用程式啟動",
-            detail: "建立一次 Engine 與 sessionmaker，供後續工作重用。",
-            code: "SessionFactory = sessionmaker(engine)",
-            tone: "core",
-          },
-          {
-            title: "use case 開始",
-            detail: "建立新的 Session 與清楚交易邊界。",
-            code: "with SessionFactory.begin() as session:",
-            tone: "orm",
-          },
-          {
-            title: "執行業務工作",
-            detail: "新增、查詢、修改關聯；必要時 flush 取得 primary key。",
-            tone: "neutral",
-          },
-          {
-            title: "離開交易",
-            detail: "成功 commit，失敗 rollback，最後 close 並歸還連線。",
-            tone: "commit",
-          },
-        ],
+        text: "SELECT * FROM address WHERE address.user_id IN (?, ?, ?)",
       },
       {
-        type: "code",
-        title: "小型通訊錄資料層",
-        initialTab: "orm",
-        tabs: [
-          {
-            id: "sql",
-            label: "行為契約",
-            language: "text",
-            code: String.raw`create_user(name, email)
-  → 同一交易新增 user 與 address
-  → 回傳資料庫產生的 user.id
-
-list_users()
-  → 一次載入 users
-  → selectinload 一次載入 addresses
-  → 離開 Session 前完成必要資料載入`,
-            caption: "先定義交易與查詢行為，再決定函式形狀。",
-          },
-          {
-            id: "core",
-            label: "Scope 規則",
-            language: "python",
-            code: String.raw`# 長生命週期：module / application scope
-engine = create_engine(DATABASE_URL)
-SessionFactory = sessionmaker(engine)
-
-def one_use_case() -> None:
-    # 短生命週期：request / command / job scope
-    with SessionFactory.begin() as session:
-        ...`,
-            caption: "Factory 可以重用；Session 不跨並行工作共用。",
-          },
-          {
-            id: "orm",
-            label: "完整實作",
-            language: "python",
-            code: chapter10Python,
-            caption: "這份範例由 pytest 實際建立資料表、寫入並查回。",
-          },
-        ],
+        kind: "success",
+        text: "-- lazy: 4 / joinedload: 1 / selectinload: 2 queries",
       },
-      {
-        type: "matrix",
-        title: "上線前檢查表",
-        rows: [
-          {
-            action: "Engine / sessionmaker",
-            sql: "啟動時不一定有 SQL",
-            transaction: "factory scope",
-            note: "集中設定 URL、pool、logging；不要在每個函式重建",
-            status: "none",
-          },
-          {
-            action: "Session",
-            sql: "依 use case 發出",
-            transaction: "一個清楚工作單位",
-            note: "使用 context manager；不要跨 thread／task 共用",
-            status: "maybe",
-          },
-          {
-            action: "寫入 use case",
-            sql: "flush 時 DML",
-            transaction: "成功 commit／失敗 rollback",
-            note: "交易邊界放在 orchestration 層，不散落在 model method",
-            status: "committed",
-          },
-          {
-            action: "讀取 use case",
-            sql: "execute + loader SQL",
-            transaction: "讀取也在交易中",
-            note: "在 Session 關閉前載入畫面真正需要的關聯",
-            status: "sent",
-          },
-          {
-            action: "除錯與效能",
-            sql: "echo / event 計數",
-            transaction: "測試驗證",
-            note: "檢查 N+1、意外 autoflush、長交易與 pool 等待",
-            status: "maybe",
-          },
-        ],
-      },
-      {
-        type: "concept",
-        title: "失敗路徑也要設計",
-        paragraphs: [
-          "可靠的資料層不只展示成功新增。應測試 constraint error 或中途例外後，整個交易確實 rollback，Session 能被關閉，連線也回到 pool。",
-        ],
-        bullets: [
-          "測試成功 commit 後資料存在。",
-          "測試例外 rollback 後不留下半套資料。",
-          "測試 selectinload 後在 Session 關閉外仍能讀取已載入 collection。",
-          "測試 query count，避免重構後重新引入 N+1。",
-        ],
-      },
-      {
-        type: "callout",
-        title: "你現在應該先問的問題",
-        body: "看到任何 SQLAlchemy 程式碼時，依序問：現在有 Engine 還是 Connection？Session 的交易邊界在哪裡？這一行只是改記憶體、會 flush，還是會 commit？讀這個屬性可能發出 SELECT 嗎？",
-        tone: "success",
-      },
-      {
-        type: "review-questions",
-        title: "本章完成後，你應該能回答",
-        intro: "先在心裡回答，再展開卡片核對。三題可以各自展開，答案預設不會顯示。",
-        items: [
-          {
-            id: "factory-vs-session-scope",
-            question: "Engine、sessionmaker 與 Session 的生命週期應該如何分工？",
-            summary: "Engine 與 sessionmaker 是可長期重用的 factory；每個 request、job 或 command 建立自己的短生命週期 Session。",
-            paragraphs: [
-              "Engine 集中管理 Dialect、DBAPI 連線池與資料庫設定，sessionmaker 則保存建立 Session 的共同選項；它們通常在應用程式啟動時建立，供多個 use case 重用。",
-              "Session 代表一次具體工作中的交易與物件狀態，應在 use case 邊界建立並結束。它不應跨 thread 或 task 共用，也不宜由底層 model method 任意延長生命週期。context manager 能確保成功、例外與 close 路徑都清楚。",
-            ],
-            code: {
-              language: "python",
-              label: "Factory 與工作範圍",
-              code: String.raw`# application scope
-engine = create_engine(DATABASE_URL)
-SessionFactory = sessionmaker(engine)
-
-def create_contact(...) -> int:
-    # use-case scope
-    with SessionFactory.begin() as session:
-        ...
-# 正常 commit；失敗 rollback；最後 close`,
-            },
-            reference: {
-              label: "When do I construct a Session?",
-              href: "https://docs.sqlalchemy.org/en/20/orm/session_basics.html#when-do-i-construct-a-session-when-do-i-commit-it-and-when-do-i-close-it",
-            },
-          },
-          {
-            id: "transaction-boundary-in-service",
-            question: "為什麼交易邊界應包住整個 use case，而不是散落在各個資料方法？",
-            summary: "use case 最清楚哪些步驟必須一起成功；由它統一 commit／rollback 才能保證整組工作的原子性。",
-            paragraphs: [
-              "建立聯絡人可能同時新增 User、Address 與其他設定。若每個 repository 或 model method 各自 commit，後續步驟失敗時，前面的半套資料已無法用同一個 rollback 取消。",
-              "讓 orchestration 層以 SessionFactory.begin() 包住整個流程，各資料方法共享同一個 Session，但不自行 commit。需要資料庫產生的 primary key 時可 flush；flush 不會結束交易，後續任何錯誤仍能讓整組工作 rollback。",
-            ],
-            code: {
-              language: "python",
-              label: "Use case 擁有交易",
-              code: String.raw`def create_contact(name: str, email: str) -> int:
-    with SessionFactory.begin() as session:
-        user = User(name=name)
-        user.addresses.append(Address(email_address=email))
-        session.add(user)
-        session.flush()  # 取得 id，但尚未 commit
-        audit_contact_created(session, user.id)
-        return user.id
-# 所有步驟一起 COMMIT，任一步失敗則一起 ROLLBACK`,
-            },
-            reference: {
-              label: "Framing out a begin / commit / rollback block",
-              href: "https://docs.sqlalchemy.org/en/20/orm/session_basics.html#framing-out-a-begin-commit-rollback-block",
-            },
-          },
-          {
-            id: "verify-data-access-layer",
-            question: "如何驗證資料存取層真的可靠，而不只是成功路徑可以執行？",
-            summary: "同時測試 commit、rollback、Session 關閉後的必要資料，以及查詢數，並用 SQL log 驗證實際行為。",
-            paragraphs: [
-              "成功測試要確認資料真的在新 Session 中可見，而不只是目前 identity map 裡還有物件。失敗測試則刻意在中途拋例外或觸發 constraint error，再用新 Session 確認沒有留下半套資料。",
-              "讀取 use case 應在 Session 關閉前 eager load 回傳值所需的 relationship，避免呼叫端遇到 detached object 或意外 lazy SQL。對容易出現 N+1 的查詢，可用 event 計數並斷言合理的 SELECT 數量；SQL echo 則協助辨認 autoflush、長交易與 loader 行為。",
-            ],
-            code: {
-              language: "python",
-              label: "測試四個關鍵契約",
-              code: String.raw`# 1. 成功後用新 Session 驗證資料存在
-# 2. 中途例外後驗證整個交易已 rollback
-# 3. Session 關閉後仍可讀已 eager-loaded collection
-# 4. 斷言 list_users() 的 SELECT 次數不隨 N 成長
-
-statement = select(User).options(selectinload(User.addresses))`,
-            },
-            reference: {
-              label: "Relationship Loading Techniques",
-              href: "https://docs.sqlalchemy.org/en/20/orm/queryguide/relationships.html",
-            },
-          },
-        ],
-      },
-    ],
-    quiz: {
-      question: "哪一種 scope 最符合一般同步應用程式的建議？",
-      options: [
-        {
-          id: "a",
-          label: "Engine／sessionmaker 長期重用；每個 use case 建立自己的 Session",
-        },
-        {
-          id: "b",
-          label: "所有請求永久共用同一個 Session",
-        },
-        {
-          id: "c",
-          label: "每執行一行 SQL 就重新 create_engine()",
-        },
-      ],
-      correctOption: "a",
-      explanation:
-        "Engine 與 sessionmaker 是可重用 factory；Session 表示一段具體工作與交易，應有清楚且有限的生命週期。",
-    },
-    references: [
-      {
-        label: "When do I construct a Session?",
-        href: "https://docs.sqlalchemy.org/en/20/orm/session_basics.html#when-do-i-construct-a-session-when-do-i-commit-it-and-when-do-i-close-it",
-      },
-      unifiedTutorial,
-    ],
-    sqlLog: [
-      { kind: "transaction", text: "BEGIN (implicit)" },
-      {
-        kind: "sql",
-        text: "INSERT INTO user_account (name) VALUES (?) RETURNING id",
-      },
-      { kind: "parameter", text: "[parameters] ('sandy',)" },
-      {
-        kind: "sql",
-        text: "INSERT INTO address (email_address, user_id) VALUES (?, ?)",
-      },
-      {
-        kind: "parameter",
-        text: "[parameters] ('sandy@example.com', 1)",
-      },
-      { kind: "transaction", text: "COMMIT" },
-      { kind: "sql", text: "SELECT id, name FROM user_account" },
-      {
-        kind: "sql",
-        text: "SELECT * FROM address WHERE address.user_id IN (?)",
-      },
-      { kind: "success", text: "-- use case complete: 2 SELECT statements" },
     ],
   },
 ];

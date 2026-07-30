@@ -3,6 +3,7 @@ from typing import List
 from sqlalchemy import ForeignKey, create_engine, event, select
 from sqlalchemy.orm import (
     DeclarativeBase,
+    joinedload,
     Mapped,
     Session,
     mapped_column,
@@ -30,7 +31,7 @@ class Address(Base):
     user: Mapped[User] = relationship(back_populates="addresses")
 
 
-def run() -> tuple[int, int]:
+def run() -> dict[str, int]:
     engine = create_engine("sqlite+pysqlite:///:memory:")
     Base.metadata.create_all(engine)
 
@@ -43,8 +44,12 @@ def run() -> tuple[int, int]:
                 ),
                 User(
                     name="patrick",
-                    addresses=[Address(email_address="patrick@example.com")],
+                    addresses=[
+                        Address(email_address="patrick@example.com"),
+                        Address(email_address="pstar@example.com"),
+                    ],
                 ),
+                User(name="squidward"),
             ]
         )
 
@@ -65,8 +70,26 @@ def run() -> tuple[int, int]:
 
     with Session(engine) as session:
         users = session.scalars(select(User).order_by(User.id)).all()
+        # User.addresses uses lazy loading by default. Each first access below
+        # emits one SELECT for that user: 1 parent query + 3 relationship queries.
         _ = [user.addresses for user in users]
     lazy_count = select_count
+
+    select_count = 0
+    with Session(engine) as session:
+        users = (
+            session.scalars(
+                select(User)
+                .options(joinedload(User.addresses))
+                .order_by(User.id)
+            )
+            # A JOIN repeats each User row for every matching Address row.
+            # unique() collapses those rows back into unique User objects.
+            .unique()
+            .all()
+        )
+        _ = [user.addresses for user in users]
+    joined_count = select_count
 
     select_count = 0
     with Session(engine) as session:
@@ -76,11 +99,16 @@ def run() -> tuple[int, int]:
             .order_by(User.id)
         ).all()
         _ = [user.addresses for user in users]
-    eager_count = select_count
+    selectin_count = select_count
 
-    assert (lazy_count, eager_count) == (3, 2)
-    return lazy_count, eager_count
+    counts = {
+        "lazy": lazy_count,
+        "joinedload": joined_count,
+        "selectinload": selectin_count,
+    }
+    assert counts == {"lazy": 4, "joinedload": 1, "selectinload": 2}
+    return counts
 
 
 if __name__ == "__main__":
-    run()
+    print(run())

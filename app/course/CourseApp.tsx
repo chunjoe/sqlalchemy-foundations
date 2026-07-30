@@ -6,6 +6,7 @@ import {
   Beaker,
   Check,
   CheckCircle2,
+  CircleAlert,
   ExternalLink,
   Menu,
   Target,
@@ -13,10 +14,13 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import {
+  ChapterTableOfContents,
+  type ChapterTocItem,
+} from "./ChapterTableOfContents";
 import { courseChapters, getChapterBySlug } from "./course-data";
 import { LessonBlocks } from "./LessonBlocks";
 import { Sidebar } from "./Sidebar";
-import { SqlInspector } from "./SqlInspector";
 import type { ProgressState } from "./types";
 
 const PROGRESS_KEY = "sqlalchemy-course-progress-v2";
@@ -29,7 +33,6 @@ const legacyChapterSlugs = [
   "declarative-mapping",
   "select-join-crud",
   "relationships-and-n-plus-one",
-  "address-book-practice",
 ];
 
 const emptyProgress: ProgressState = {
@@ -147,12 +150,27 @@ export function CourseApp({ initialSlug }: { initialSlug: string }) {
   const selectedAnswer = progress.quizAnswers[chapter.slug];
   const answeredCorrectly = selectedAnswer === chapter.quiz.correctOption;
   const chapterCompleted = progress.completedChapterSlugs.includes(chapter.slug);
-  const completionPercentage = useMemo(
-    () =>
-      Math.round(
-        (progress.completedChapterSlugs.length / courseChapters.length) * 100,
+  const chapterPositionPercentage = Math.round(
+    ((chapterIndex + 1) / courseChapters.length) * 100,
+  );
+  const chapterTocItems = useMemo<ChapterTocItem[]>(
+    () => [
+      { id: "chapter-overview", label: "章節概要" },
+      ...chapter.blocks.flatMap((block, index) =>
+        block.type === "callout" && block.showInToc === false
+          ? []
+          : [
+              {
+                id: `lesson-section-${index + 1}`,
+                label: block.title,
+              },
+            ],
       ),
-    [progress.completedChapterSlugs.length],
+      { id: "chapter-objectives", label: "本章學習目標" },
+      { id: "chapter-quiz", label: "知識檢核" },
+      { id: "chapter-references", label: "官方參考" },
+    ],
+    [chapter.blocks],
   );
 
   return (
@@ -182,8 +200,11 @@ export function CourseApp({ initialSlug }: { initialSlug: string }) {
           <span>
             第 {chapter.id} 章・{chapter.shortTitle}
           </span>
-          <div className="progress-track" aria-label={`總進度 ${completionPercentage}%`}>
-            <span style={{ width: `${completionPercentage}%` }} />
+          <div
+            className="progress-track"
+            aria-label={`章節進度 ${chapterPositionPercentage}%`}
+          >
+            <span style={{ width: `${chapterPositionPercentage}%` }} />
           </div>
           <small>
             {chapter.id} / {courseChapters.length}
@@ -212,14 +233,31 @@ export function CourseApp({ initialSlug }: { initialSlug: string }) {
 
         <main className="lesson-main">
           <article>
-            <header className="lesson-hero">
+            <header className="lesson-hero" id="chapter-overview">
               <h1>{chapter.title}</h1>
               <p>{chapter.subtitle}</p>
+              {chapter.overviewNote && (
+                <aside
+                  className="overview-note"
+                  aria-label="適用對象提醒"
+                >
+                  <CircleAlert aria-hidden="true" />
+                  <div>
+                    <strong>適用對象</strong>
+                    <span>{chapter.overviewNote}</span>
+                  </div>
+                </aside>
+              )}
             </header>
+
+            <ChapterTableOfContents items={chapterTocItems} mode="mobile" />
 
             <LessonBlocks blocks={chapter.blocks} />
 
-            <section className="lesson-section objectives">
+            <section
+              className="lesson-section objectives"
+              id="chapter-objectives"
+            >
               <div className="section-heading">
                 <h2>
                   <Target aria-hidden="true" />
@@ -236,9 +274,11 @@ export function CourseApp({ initialSlug }: { initialSlug: string }) {
               </ol>
             </section>
 
-            <SqlInspector chapter={chapter} mode="mobile" />
-
-            <section className="knowledge-check" aria-labelledby="quiz-heading">
+            <section
+              className="knowledge-check"
+              id="chapter-quiz"
+              aria-labelledby="quiz-heading"
+            >
               <div className="quiz-heading">
                 <div>
                   <span>知識檢核</span>
@@ -293,7 +333,7 @@ export function CourseApp({ initialSlug }: { initialSlug: string }) {
               )}
             </section>
 
-            <section className="official-references">
+            <section className="official-references" id="chapter-references">
               <h2>官方參考</h2>
               <div>
                 {chapter.references.map((reference) => (
@@ -355,7 +395,7 @@ export function CourseApp({ initialSlug }: { initialSlug: string }) {
           </article>
         </main>
 
-        <SqlInspector chapter={chapter} mode="desktop" />
+        <ChapterTableOfContents items={chapterTocItems} mode="desktop" />
       </div>
     </div>
   );

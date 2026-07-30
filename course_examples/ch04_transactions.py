@@ -71,7 +71,8 @@ def demonstrate_orm_rollback_and_recovery(engine: Any) -> dict[str, Any]:
             select(func.count()).select_from(User).where(User.name == "patrick")
         )
 
-    # 若自行捕捉 flush 錯誤又要重用同一個 Session，必須先 rollback()。
+    # flush 把 pending 變更送入目前交易，但不 commit；這裡用它立即觸發
+    # UNIQUE constraint。若自行捕捉錯誤又要重用同一個 Session，必須先 rollback()。
     with Session(engine) as session:
         session.add(User(name="duplicate", email="sandy@example.com"))
         try:

@@ -15,6 +15,25 @@ export interface FlowStep {
   tone?: "neutral" | "core" | "orm" | "commit";
 }
 
+export interface LessonDefinition {
+  term: string;
+  description: string;
+}
+
+export interface LessonImage {
+  src: string;
+  alt: string;
+  caption?: string;
+  captionItems?: Array<{
+    label: string;
+    text: string;
+    tone: "sql" | "orm";
+  }>;
+  width: number;
+  height: number;
+  layout?: "standard" | "landscape" | "wide";
+}
+
 export interface MatrixRow {
   action: string;
   sql: string;
@@ -42,12 +61,32 @@ export type LessonBlock =
       title: string;
       paragraphs: string[];
       bullets?: string[];
+      highlightTerms?: string[];
+      supplement?: {
+        title: string;
+        body: string;
+        code: {
+          language: CodeLanguage;
+          code: string;
+          label?: string;
+          caption?: string;
+        };
+        definitions?: LessonDefinition[];
+      };
+      image?: LessonImage;
     }
   | {
       type: "callout";
       title: string;
       body: string;
-      tone: "info" | "warning" | "success";
+      tone: "info" | "warning" | "success" | "review";
+      highlightTerms?: string[];
+      action?: {
+        label: string;
+        href: string;
+        ariaLabel?: string;
+      };
+      showInToc?: boolean;
     }
   | {
       type: "flow";
@@ -59,8 +98,16 @@ export type LessonBlock =
       type: "code";
       title: string;
       intro?: string;
+      overview?: {
+        title: string;
+        paragraphs: string[];
+        bullets?: string[];
+        highlightTerms?: string[];
+      };
       tabs: CodeTab[];
       initialTab?: string;
+      definitions?: LessonDefinition[];
+      image?: LessonImage;
     }
   | {
       type: "matrix";
@@ -103,6 +150,7 @@ export interface CourseChapter {
   shortTitle: string;
   title: string;
   subtitle: string;
+  overviewNote?: string;
   objectives: string[];
   blocks: LessonBlock[];
   quiz: QuizQuestion;

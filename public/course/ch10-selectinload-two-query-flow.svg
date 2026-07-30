@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
+  <title id="title">selectinload 以兩次 SELECT 整批載入關聯資料</title>
+  <desc id="description">前兩個階段是資料庫查詢：先取得三個 User，再用 user_id IN 1、2、3 整批取回相關 Address。第三階段是 ORM 在 Python 記憶體中依 user_id 回填 collection，不是資料庫動作。</desc>
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#13233f" flood-opacity="0.10"/>
+    </filter>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#245ca6"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#13756f"/>
+    </marker>
+    <style>
+      .sans { font-family: Inter, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; }
+      .mono { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; }
+      .env { font-size: 19px; font-weight: 750; letter-spacing: .08em; }
+      .heading { font-size: 29px; font-weight: 750; }
+      .label { font-size: 21px; font-weight: 700; }
+      .body { font-size: 18px; font-weight: 550; }
+      .small { font-size: 16px; font-weight: 550; }
+      .code { font-size: 24px; font-weight: 650; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="900" fill="#fbf9f5"/>
+
+  <!-- Execution boundaries: database on the left, Python memory on the right. -->
+  <g class="sans">
+    <rect x="48" y="32" width="952" height="58" rx="17" fill="#eaf1fb"/>
+    <g transform="translate(72 46)" fill="none" stroke="#245ca6" stroke-width="3">
+      <ellipse cx="17" cy="7" rx="16" ry="6"/>
+      <path d="M1 7v21c0 3 7 6 16 6s16-3 16-6V7M1 18c0 3 7 6 16 6s16-3 16-6"/>
+    </g>
+    <text x="124" y="69" fill="#214f8d" class="env">DATABASE · SQL</text>
+    <text x="950" y="69" text-anchor="end" fill="#526987" class="body">前兩段會送出 SELECT</text>
+
+    <rect x="1048" y="32" width="504" height="58" rx="17" fill="#e7f5f3"/>
+    <circle cx="1080" cy="61" r="15" fill="#13756f"/>
+    <circle cx="1120" cy="61" r="15" fill="#55a9a2"/>
+    <path d="M1095 61h10" stroke="#13756f" stroke-width="4"/>
+    <text x="1150" y="69" fill="#0d625d" class="env">PYTHON MEMORY · ORM</text>
+  </g>
+
+  <!-- Stage 1 -->
+  <g class="sans">
+    <circle cx="80" cy="135" r="28" fill="#245ca6"/>
+    <text x="80" y="145" text-anchor="middle" fill="#ffffff" class="heading">1</text>
+    <text x="124" y="145" fill="#173f78" class="heading">先取得這批 User</text>
+  </g>
+
+  <rect x="48" y="184" width="452" height="205" rx="20" fill="#143969" filter="url(#shadow)"/>
+  <g class="mono" fill="#ffffff">
+    <text x="82" y="235" class="code">SELECT id, name</text>
+    <text x="82" y="282" class="code">FROM user_account</text>
+    <text x="82" y="329" class="code">ORDER BY id;</text>
+  </g>
+  <rect x="80" y="346" width="212" height="28" rx="14" fill="#2f65a8"/>
+  <text x="186" y="366" text-anchor="middle" fill="#ffffff" class="sans small">第 1 次 SELECT</text>
+
+  <rect x="48" y="421" width="452" height="181" rx="20" fill="#ffffff" stroke="#a7bee0" stroke-width="2" filter="url(#shadow)"/>
+  <text x="78" y="463" fill="#173f78" class="sans label">取得 3 個 parent objects</text>
+  <g class="sans">
+    <rect x="78" y="490" width="118" height="76" rx="16" fill="#edf3fc"/>
+    <text x="137" y="522" text-anchor="middle" fill="#245ca6" class="heading">id 1</text>
+    <text x="137" y="550" text-anchor="middle" fill="#53647e" class="small">sandy</text>
+
+    <rect x="215" y="490" width="118" height="76" rx="16" fill="#edf3fc"/>
+    <text x="274" y="522" text-anchor="middle" fill="#245ca6" class="heading">id 2</text>
+    <text x="274" y="550" text-anchor="middle" fill="#53647e" class="small">patrick</text>
+
+    <rect x="352" y="490" width="118" height="76" rx="16" fill="#edf3fc"/>
+    <text x="411" y="522" text-anchor="middle" fill="#245ca6" class="heading">id 3</text>
+    <text x="411" y="550" text-anchor="middle" fill="#53647e" class="small">squidward</text>
+  </g>
+
+  <rect x="95" y="630" width="358" height="58" rx="29" fill="#dce9fa"/>
+  <text x="274" y="668" text-anchor="middle" fill="#173f78" class="sans label">收集主鍵：1、2、3</text>
+
+  <!-- Stage 2 -->
+  <path d="M510 306H536" stroke="#245ca6" stroke-width="5" marker-end="url(#arrow-blue)"/>
+  <text x="523" y="285" text-anchor="middle" fill="#526987" class="sans small">keys</text>
+
+  <g class="sans">
+    <circle cx="580" cy="135" r="28" fill="#d35b11"/>
+    <text x="580" y="145" text-anchor="middle" fill="#ffffff" class="heading">2</text>
+    <text x="624" y="145" fill="#8d3808" class="heading">再查一次 Address</text>
+  </g>
+
+  <rect x="548" y="184" width="452" height="205" rx="20" fill="#a9430b" filter="url(#shadow)"/>
+  <g class="mono" fill="#ffffff">
+    <text x="580" y="229" class="code">SELECT address.*</text>
+    <text x="580" y="272" class="code">FROM address</text>
+    <rect x="574" y="298" width="400" height="65" rx="13" fill="#df671b"/>
+    <text x="597" y="340" class="code">WHERE user_id IN (1, 2, 3);</text>
+  </g>
+
+  <rect x="548" y="421" width="452" height="64" rx="18" fill="#fff0e3" stroke="#eca970" stroke-width="2"/>
+  <circle cx="580" cy="453" r="16" fill="#d35b11"/>
+  <path d="M572 453l6 6 11-13" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="610" y="461" fill="#8d3808" class="sans label">整批相關資料一次取回</text>
+
+  <rect x="548" y="505" width="452" height="197" rx="20" fill="#ffffff" stroke="#efbd98" stroke-width="2" filter="url(#shadow)"/>
+  <g class="sans">
+    <text x="580" y="543" fill="#8d3808" class="small">user_id</text>
+    <text x="699" y="543" fill="#8d3808" class="small">email_address</text>
+    <path d="M576 556H972" stroke="#ead6c7" stroke-width="2"/>
+
+    <rect x="580" y="570" width="70" height="34" rx="17" fill="#f8dcc7"/>
+    <text x="615" y="594" text-anchor="middle" fill="#9a420d" class="label">1</text>
+    <text x="699" y="594" fill="#4d5666" class="mono body">sandy@example.com</text>
+
+    <rect x="580" y="614" width="70" height="34" rx="17" fill="#f8dcc7"/>
+    <text x="615" y="638" text-anchor="middle" fill="#9a420d" class="label">2</text>
+    <text x="699" y="638" fill="#4d5666" class="mono body">patrick@example.com</text>
+
+    <rect x="580" y="658" width="70" height="34" rx="17" fill="#f8dcc7"/>
+    <text x="615" y="682" text-anchor="middle" fill="#9a420d" class="label">2</text>
+    <text x="699" y="682" fill="#4d5666" class="mono body">pstar@example.com</text>
+  </g>
+
+  <!-- Stage 3 -->
+  <path d="M1010 306H1036" stroke="#13756f" stroke-width="5" marker-end="url(#arrow-teal)"/>
+  <text x="1023" y="285" text-anchor="middle" fill="#43736f" class="sans small">rows</text>
+
+  <g class="sans">
+    <circle cx="1080" cy="135" r="28" fill="#13756f"/>
+    <text x="1080" y="145" text-anchor="middle" fill="#ffffff" class="heading">3</text>
+    <text x="1124" y="145" fill="#0d625d" class="heading">ORM 回填 collection</text>
+  </g>
+
+  <rect x="1048" y="184" width="504" height="518" rx="22" fill="#edf8f6" stroke="#82bdb7" stroke-width="2" filter="url(#shadow)"/>
+  <rect x="1080" y="216" width="440" height="62" rx="16" fill="#13756f"/>
+  <g class="sans" fill="#ffffff">
+    <circle cx="1114" cy="247" r="15" fill="#ffffff" fill-opacity=".22"/>
+    <path d="M1107 247h14M1114 240v14" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
+    <text x="1144" y="255" class="label">非資料庫動作 · 不會再發 SQL</text>
+  </g>
+
+  <g class="sans">
+    <text x="1080" y="320" fill="#426b68" class="small">依 user_id 分組，在 Python 記憶體中整理物件</text>
+
+    <rect x="1080" y="344" width="440" height="84" rx="16" fill="#ffffff"/>
+    <text x="1104" y="378" fill="#0d625d" class="label">user[1].addresses</text>
+    <text x="1104" y="408" fill="#415d5a" class="mono body">[ sandy@example.com ]</text>
+
+    <rect x="1080" y="444" width="440" height="104" rx="16" fill="#ffffff"/>
+    <text x="1104" y="478" fill="#0d625d" class="label">user[2].addresses</text>
+    <text x="1104" y="508" fill="#415d5a" class="mono body">[ patrick@example.com,</text>
+    <text x="1104" y="535" fill="#415d5a" class="mono body">  pstar@example.com ]</text>
+
+    <rect x="1080" y="564" width="440" height="84" rx="16" fill="#ffffff"/>
+    <text x="1104" y="598" fill="#0d625d" class="label">user[3].addresses</text>
+    <text x="1104" y="628" fill="#65736f" class="mono body">[ ]  空 collection</text>
+
+    <text x="1300" y="680" text-anchor="middle" fill="#0d625d" class="label">relationship 已載入完成</text>
+  </g>
+
+  <!-- Outcome -->
+  <rect x="80" y="760" width="1440" height="100" rx="26" fill="#163b6d"/>
+  <g class="sans" fill="#ffffff">
+    <text x="445" y="806" text-anchor="middle" class="small">這一批資料總共</text>
+    <text x="445" y="841" text-anchor="middle" class="heading">2 次 SELECT</text>
+    <path d="M800 786v50" stroke="#ffffff" stroke-opacity=".28" stroke-width="2"/>
+    <text x="1150" y="806" text-anchor="middle" class="small">進入 Python 迴圈後讀取 user.addresses</text>
+    <text x="1150" y="841" text-anchor="middle" class="heading">0 次額外 SELECT</text>
+  </g>
+</svg>

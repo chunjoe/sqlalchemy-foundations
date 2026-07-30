@@ -30,6 +30,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(50))
     fullname: Mapped[str | None] = mapped_column(String(100))
+    # 一位 User 可以有多個 Address；"user" 指向 Address.user。
     addresses: Mapped[List["Address"]] = relationship(back_populates="user")
 
 
@@ -38,7 +39,9 @@ class Address(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email_address: Mapped[str] = mapped_column(String(200), unique=True)
+    # 這是實際存在於資料庫中的外鍵欄位。
     user_id: Mapped[int] = mapped_column(ForeignKey("user_account.id"))
+    # 每個 Address 屬於一位 User；"addresses" 指回 User.addresses。
     user: Mapped[User] = relationship(back_populates="addresses")
 
 
