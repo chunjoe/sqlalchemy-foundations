@@ -140,12 +140,16 @@ with engine.connect() as connection:
             id: "sql",
             label: "SQL",
             language: "python",
-            code: String.raw`rows = session.execute(
-    text("""
-        SELECT id, name, fullname
-        FROM user_account
-        WHERE name = :name
-    """),
+            code: String.raw`# 用 text() 把手寫 SQL 包裝成 SQLAlchemy 可執行的語句
+statement = text("""
+    SELECT id, name, fullname
+    FROM user_account
+    WHERE name = :name
+""")
+
+# 以參數字典安全地綁定 :name；all() 取回所有 Row
+rows = session.execute(
+    statement,
     {"name": "sandy"},
 ).all()`,
             caption: "傳統 SQL：用 text() 包裝手寫 SQL，再交給 Session.execute() 執行。",
@@ -154,21 +158,53 @@ with engine.connect() as connection:
             id: "core",
             label: "Core",
             language: "python",
-            code: String.raw`rows = session.execute(
-    select(user_table)
-    .where(user_table.c.name == "sandy")
-).all()`,
-            caption: "Core：用 Table 與 Column 組合查詢，結果是欄位型 Row。",
+            code: String.raw`# 用 Table 與 Column 物件組合 SELECT 與 WHERE
+statement = select(user_table).where(
+    user_table.c.name == "sandy"
+)
+
+# execute() 執行 Core 語句；one() 取回唯一一筆 Row
+row = session.execute(statement).one()
+
+# Row 是唯讀的查詢結果，可當 tuple 或 mapping 使用
+print(row)
+print(dict(row._mapping))
+
+# row.fullname = "Sandy Squirrel"
+# 上面這行不可行：Row 不是 User 物件，不能修改屬性
+
+# 執行結果：
+# (1, 'sandy', 'Sandy Cheeks')
+# {'id': 1, 'name': 'sandy', 'fullname': 'Sandy Cheeks'}`,
+            caption:
+              "Core：取得唯讀的 Row，適合把查詢結果當作 tuple 或 mapping 處理；它不是由 Session 追蹤的 User 物件。",
           },
           {
             id: "orm",
             label: "ORM",
             language: "python",
-            code: String.raw`users = session.scalars(
-    select(User)
-    .where(User.name == "sandy")
-).all()`,
-            caption: "ORM：用 mapped class 組合查詢，直接取得 User 物件。",
+            code: String.raw`# 用 mapped class 與其屬性組合 SELECT 與 WHERE
+statement = select(User).where(
+    User.name == "sandy"
+)
+
+# scalars().one() 直接取回唯一一個 User 物件
+user = session.scalars(statement).one()
+
+# User 能使用類別中定義的方法
+print(user.display_label())
+
+# 修改物件屬性後，Session 會自動追蹤這次變更
+user.fullname = "Sandy Squirrel"
+print(user in session.dirty)
+
+# 執行結果：
+# Sandy Cheeks (@sandy)
+# True
+
+# 呼叫 session.commit() 時，ORM 會自動產生對應的 UPDATE`,
+            caption:
+              "ORM：取得具有類別行為的 User 物件；修改屬性後，Session 會追蹤變更並在 commit() 時同步至資料庫。",
           },
           {
             id: "full",

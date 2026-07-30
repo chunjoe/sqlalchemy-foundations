@@ -313,6 +313,11 @@ describe("CourseApp", () => {
     });
     await user.click(coreTab);
     expect(coreTab).toHaveAttribute("aria-selected", "true");
+    const comparisonPanel = within(comparisonSection!).getByRole("tabpanel");
+    expect(comparisonPanel).toHaveTextContent("dict(row._mapping)");
+    expect(comparisonPanel).toHaveTextContent(
+      "Row 不是 User 物件，不能修改屬性",
+    );
     expect(
       within(comparisonSection!).getByText("直接手寫 SQL 字串。"),
     ).toBeInTheDocument();
@@ -321,8 +326,11 @@ describe("CourseApp", () => {
       name: "ORM",
     });
     await user.click(ormTab);
-    const comparisonPanel = within(comparisonSection!).getByRole("tabpanel");
-    expect(comparisonPanel).toHaveTextContent("users = session.scalars");
+    expect(comparisonPanel).toHaveTextContent(
+      "user = session.scalars(statement).one()",
+    );
+    expect(comparisonPanel).toHaveTextContent("user.display_label()");
+    expect(comparisonPanel).toHaveTextContent("user in session.dirty");
     expect(comparisonPanel).not.toHaveTextContent("create_engine");
 
     const fullExampleTab = within(comparisonSection!).getByRole("tab", {
